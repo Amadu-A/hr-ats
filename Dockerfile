@@ -15,7 +15,7 @@ COPY templates ./templates
 COPY static ./static
 COPY manage.py ./
 RUN mkdir -p .tmp/temp .tmp/reports private-media && APP_ENV=testing DJANGO_SECRET_KEY=build-time-placeholder DATABASE_ENGINE=sqlite python manage.py collectstatic --noinput
-RUN chown -R ats:ats /app
+RUN chmod -R a+rX src templates static && chmod a+r manage.py .env.example pyproject.toml uv.lock && chown -R ats:ats /app
 USER ats
 CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--threads", "4", "--timeout", "180", "--access-logfile", "-", "--access-logformat", "%(h)s %(m)s %(U)s %(s)s %(L)s"]
 
