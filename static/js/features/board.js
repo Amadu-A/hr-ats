@@ -2,7 +2,7 @@
 /* Живой поиск по доступным карточкам и фактические счётчики видимых вакансий. */
 (() => {
   const search = document.querySelector("[data-board-search]");
-  search?.addEventListener("input", () => {
+  function filterCards() {
     /* Фильтрует текст карточек без сетевого доступа к чужим вакансиям. */
     const query = search.value.trim().toLocaleLowerCase("ru");
     let total = 0;
@@ -17,5 +17,9 @@
     });
     const result = document.querySelector("[data-search-result]");
     if (result) result.textContent = query ? `Найдено вакансий: ${total}` : "";
-  });
+  }
+  if (search) {
+    search.addEventListener("input", filterCards);
+    filterCards();
+  }
 })();

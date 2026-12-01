@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from django.contrib.auth.models import Group, Permission
+from django.core.exceptions import ValidationError
 from django.db.models import Count
 
 from accounts_app.models import User
@@ -110,7 +111,13 @@ class DjangoDirectoryRepository:
             row.version += int(bool(pk))
         for key, value in values.items():
             setattr(row, key, value)
-        row.full_clean()
+        try:
+            row.full_clean()
+        except ValidationError:
+            raise BusinessError(
+                "directory_validation",
+                "Проверьте обязательные поля, ссылки, уникальность и формат значений справочника.",
+            ) from None
         row.save()
         return self.get(kind, str(row.id))
 

@@ -35,10 +35,10 @@ PDF-парсер использует Unicode-текст, прямоугольн
 применение и перезапись ручных изменений — отдельные явные действия.
 
 ```bash
-docker compose cp .tmp/input/structure.pdf web:/app/.tmp/temp/structure.pdf
-docker compose exec -T web python manage.py import_organization .tmp/temp/structure.pdf
+cat .tmp/input/structure.pdf | docker compose exec -T web python -c 'import sys,pathlib; p=pathlib.Path(".tmp/temp/organization.pdf"); p.write_bytes(sys.stdin.buffer.read()); p.chmod(0o600)'
+docker compose exec -T web python manage.py import_organization .tmp/temp/organization.pdf
 # После проверки preview — отдельная команда импорта:
-docker compose exec -T web python manage.py import_organization .tmp/temp/structure.pdf --apply
+docker compose exec -T web python manage.py import_organization .tmp/temp/organization.pdf --apply
 # Отдельная команда фактического SQL-отчёта:
 docker compose exec -T web python manage.py organization_report
 ```
@@ -77,6 +77,11 @@ ssh -N -L 8093:127.0.0.1:8093 main@aistation
 
 Открыть `http://localhost:8093/`, администрирование — `/admin/`, интеграции — `/integrations/`.
 Для LAN/HTTPS перед изменением bind/hosts/origins/cookies необходимо согласовать схему.
+Все подключения project volumes используют `nocopy`: backup не меняет владельца
+пустого media. Перед запуском короткий init-helper устанавливает права только
+корня собственного `hr-ats_media`; runtime web/workers остаётся non-root без capabilities.
+Подготовка ASR имеет временный DAC_OVERRIDE для записи весов и удаляется по завершении;
+обычный ASR worker работает без capabilities и читает weights volume только read-only.
 Первый запуск не содержит предыдущего развёртывания; последующие сохраняют старые
 образы web/worker/scheduler/ASR. Ошибка readiness после замены контейнеров запускает
 возврат сохранённых образов. Ошибка сборки до замены оставляет старые процессы работать.

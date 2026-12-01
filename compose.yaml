@@ -16,7 +16,9 @@ x-app: &app
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Требуется bootstrap POSTGRES_PASSWORD}
     RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Требуется bootstrap RABBITMQ_PASSWORD}
     INTEGRATION_CREDENTIALS_KEY: ${INTEGRATION_CREDENTIALS_KEY:?Требуется bootstrap INTEGRATION_CREDENTIALS_KEY}
-  volumes: [media:/app/private-media, asr-models:/models:ro]
+  volumes:
+    - {type: volume, source: media, target: /app/private-media, volume: {nocopy: true}}
+    - {type: volume, source: asr-models, target: /models, read_only: true, volume: {nocopy: true}}
   networks: [private, shared]
   restart: unless-stopped
   logging: *logging
@@ -81,7 +83,9 @@ services:
     build: {context: ., target: asr}
     mem_limit: 6g
     cpus: 4
-    volumes: [media:/app/private-media, asr-models:/models:ro]
+    volumes:
+      - {type: volume, source: media, target: /app/private-media, volume: {nocopy: true}}
+      - {type: volume, source: asr-models, target: /models, read_only: true, volume: {nocopy: true}}
     healthcheck:
       test: [CMD-SHELL, 'celery -A workers.celery_app inspect ping -d "asr@$$HOSTNAME" --timeout=5']
       interval: 30s
@@ -95,7 +99,9 @@ services:
       PGUSER: ${POSTGRES_USER:-hr_ats}
       PGPASSWORD: ${POSTGRES_PASSWORD:?Требуется bootstrap POSTGRES_PASSWORD}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
-    volumes: [media:/media:ro, backups:/backups]
+    volumes:
+      - {type: volume, source: media, target: /media, read_only: true, volume: {nocopy: true}}
+      - {type: volume, source: backups, target: /backups, volume: {nocopy: true}}
     networks: [private]
     restart: unless-stopped
     logging: *logging

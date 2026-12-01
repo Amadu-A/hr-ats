@@ -132,7 +132,8 @@ def main() -> None:
     """Выполняет одну ограниченную операторскую операцию без печати secret values."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "command", choices=["public", "init", "broker-check", "password", "port-check"]
+        "command",
+        choices=["public", "init", "broker-check", "password", "port-check", "media-init"],
     )
     parser.add_argument("--root", default="/workspace")
     parser.add_argument("--database-exists", action="store_true")
@@ -169,6 +170,15 @@ def main() -> None:
         print(config.rabbitmq_password.get_secret_value())
     elif args.command == "broker-check":
         broker_check(config)
+    elif args.command == "media-init":
+        media = Path("/app/private-media")
+        if media.stat().st_uid not in (0, 10001):
+            raise RuntimeError(
+                "Неизвестный владелец project media volume; автоматическая смена запрещена"
+            )
+        os.chown(media, 10001, 10001)
+        os.chmod(media, 0o700)
+        print("Проверены владелец и права только корня project media volume")
     elif args.command == "port-check":
         import socket
 

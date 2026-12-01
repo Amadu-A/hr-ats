@@ -61,6 +61,7 @@ def login(page, base, username):
     page.get_by_label("Имя пользователя").fill(username)
     page.get_by_label("Пароль").fill("Synthetic-test-pass-482!")
     page.get_by_role("button", name="Войти", exact=True).click()
+    page.wait_for_load_state("load")
     expect(page.get_by_role("heading", name="Подбор персонала")).to_be_visible()
 
 

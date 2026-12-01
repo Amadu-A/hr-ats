@@ -168,10 +168,52 @@ class DirectoryService:
         managers = []
         with self.uow.transaction():
             for index, row in enumerate(rows, 1):
+                if not isinstance(row, dict) or not isinstance(row.get("values"), dict):
+                    raise BusinessError(
+                        "import_format", f"Строка {index}: ожидается объект значений."
+                    )
                 kind, values = row.get("kind"), dict(row.get("values", {}))
                 if kind not in resolved or not values.get("external_key"):
                     raise BusinessError(
                         "import_format", f"Строка {index}: нужен тип и внешний ключ."
+                    )
+                allowed = {
+                    "units": {
+                        "external_key",
+                        "name",
+                        "parent_key",
+                        "parent_id",
+                        "manager_key",
+                        "manager_id",
+                    },
+                    "positions": {
+                        "external_key",
+                        "name",
+                        "unit_key",
+                        "unit_id",
+                        "profile",
+                        "route",
+                        "employment_type",
+                    },
+                    "employees": {
+                        "external_key",
+                        "full_name",
+                        "unit_key",
+                        "unit_id",
+                        "position_key",
+                        "position_id",
+                        "email",
+                        "phone",
+                    },
+                }.get(kind, {"external_key", "name", "data", "active"})
+                if set(values) - allowed:
+                    raise BusinessError(
+                        "import_fields", f"Строка {index}: служебные и неизвестные поля запрещены."
+                    )
+                if not isinstance(values["external_key"], str) or len(values["external_key"]) > 250:
+                    raise BusinessError(
+                        "import_key",
+                        f"Строка {index}: нужен текстовый внешний ключ до 250 символов.",
                     )
                 if values.get("manager_key"):
                     managers.append((values["external_key"], values.pop("manager_key")))
@@ -196,6 +238,26 @@ class DirectoryService:
                             )
                         values[field.removesuffix("_key") + "_id"] = reference["id"]
                 existing = resolved[kind].get(values["external_key"])
+                units_by_id = {item["id"]: item for item in resolved["units"].values()}
+                for field in ("unit_id", "parent_id"):
+                    if values.get(field) and values[field] not in units_by_id:
+                        raise BusinessError(
+                            "import_reference", f"Строка {index}: подразделение не найдено."
+                        )
+                if kind == "employees" and values.get("position_id"):
+                    position = next(
+                        (
+                            item
+                            for item in resolved["positions"].values()
+                            if item["id"] == values["position_id"]
+                        ),
+                        None,
+                    )
+                    if not position or position.get("unit_id") != values.get("unit_id"):
+                        raise BusinessError(
+                            "import_reference",
+                            f"Строка {index}: должность не соответствует подразделению.",
+                        )
                 if existing:
                     current = {key: existing.get(key) for key in values}
                     if fingerprint(current) == fingerprint(values):
@@ -219,6 +281,16 @@ class DirectoryService:
                 resolved[kind][values["external_key"]] = preview
                 report["updated" if existing else "created"] += 1
                 report["preview"].append({"kind": kind, **preview})
+            parents = {item["id"]: item.get("parent_id") for item in resolved["units"].values()}
+            for unit_id in parents:
+                current, seen = unit_id, set()
+                while current:
+                    if current in seen:
+                        raise BusinessError(
+                            "unit_cycle", "Импорт создаёт цикл подразделений; изменения отменены."
+                        )
+                    seen.add(current)
+                    current = parents.get(current)
             for unit_key, employee_key in managers:
                 unit, employee = (
                     resolved["units"].get(unit_key),

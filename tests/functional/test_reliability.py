@@ -13,7 +13,7 @@ from openpyxl import Workbook
 from core import container
 from core.seed import seed_integrations
 from domain.common import BusinessError
-from persistence_app.models import Candidate, Delivery, Integration, Job, NewHire
+from persistence_app.models import Candidate, Delivery, Integration, Job, NewHire, Offer
 from repositories.integrations import DjangoIntegrationRepository
 
 
@@ -196,3 +196,19 @@ def test_erasure_cancels_jobs_and_prevents_hh_reimport(team, candidate):
     assert stored.external_response_id.startswith("erased:")
     assert container.job_service().processing.hh_candidate("hh:123456")["id"] == candidate["id"]
     assert Job.objects.get(pk=job["id"]).result == {}
+
+
+def test_api_offer_export_queues_authorized_job(team, approved_candidate, client):
+    """REST-экспорт доступного оффера создаёт реальное durable задание с ID кандидата."""
+    Offer.objects.filter(candidate_id=approved_candidate["id"]).update(
+        data={"title": "Синтетическая должность"}
+    )
+    client.force_login(team.hr.user)
+    response = client.post(
+        f"/api/v1/actions/candidate/{approved_candidate['id']}/export/",
+        data=json.dumps({"format": "docx"}),
+        content_type="application/json",
+    )
+    assert response.status_code == 200, response.content
+    job = Job.objects.get(pk=response.json()["data"]["id"])
+    assert job.payload["candidate_id"] == approved_candidate["id"]

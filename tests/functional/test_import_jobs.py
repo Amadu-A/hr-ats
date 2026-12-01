@@ -122,3 +122,21 @@ def test_corrupt_pdf_is_a_diagnosable_error(team):
     with pytest.raises(BusinessError) as error:
         processor.text({**saved, "kind": "resume"})
     assert error.value.code == "document_corrupt"
+
+
+def test_import_cannot_replace_record_by_internal_id(team, vacancy):
+    """Внешний файл не может обойти подтверждение перезаписи подстановкой внутреннего UUID."""
+    rows = [
+        {
+            "kind": "units",
+            "values": {
+                "external_key": "synthetic-other-key",
+                "id": vacancy["unit_id"],
+                "name": "Скрытая подмена",
+            },
+        }
+    ]
+    with pytest.raises(BusinessError) as error:
+        container.directory_service().import_rows(team.admin.actor, rows, apply=True)
+    assert error.value.code == "import_fields"
+    assert Unit.objects.get(pk=vacancy["unit_id"]).name == "Синтетическое подразделение"

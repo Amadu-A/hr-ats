@@ -43,6 +43,7 @@ if $vhost_exists; then
   owner="$(printf '%s\n' "$metadata" | awk -v vhost="$APP_VHOST" '$1==vhost {print $2}')"
   if [[ "$owner" == 'owner=hr-ats' ]]; then APP_OWNERSHIP_CONFIRMED=true; fi
   permissions="$(docker exec "$APP_BROKER_CONTAINER" rabbitmqctl list_permissions -p "$APP_VHOST" -q)"
+  project_permissions="$(printf '%s\n' "$permissions" | awk -v user="$APP_RABBIT_USER" 'NR>1 && $1==user {print $0}')"
   foreign="$(printf '%s\n' "$permissions" | awk -v user="$APP_RABBIT_USER" 'NR>1 && $1!=user {print $1}')"
   [[ -z "$foreign" ]] || { echo 'Vhost имеет чужие разрешения; ownership не подтверждён'; exit 1; }
   if [[ "$APP_OWNERSHIP_CONFIRMED" != true ]]; then
@@ -62,7 +63,7 @@ if ! $user_exists; then
   # Пароль проходит только по stdin; не в argv, истории shell или логах.
   ops password | docker exec -i "$APP_BROKER_CONTAINER" rabbitmqctl add_user "$APP_RABBIT_USER"
 fi
-if ! $vhost_exists || ! $user_exists || [[ "$APP_OWNERSHIP_CONFIRMED" == true ]]; then
+if ! $vhost_exists || ! $user_exists || [[ -z "${project_permissions:-}" ]]; then
   # Metadata owner=hr-ats позволяет восстановить только собственный частичный bootstrap.
   docker exec "$APP_BROKER_CONTAINER" rabbitmqctl set_permissions -p "$APP_VHOST" "$APP_RABBIT_USER" '.*' '.*' '.*'
 fi
@@ -74,6 +75,12 @@ compose() {
   docker compose --env-file .env.example --env-file .env "$@"
 }
 compose config --quiet
+if ! docker volume inspect hr-ats_media >/dev/null 2>&1; then
+  docker volume create --label com.docker.compose.project=hr-ats --label com.docker.compose.volume=media hr-ats_media >/dev/null
+fi
+media_owner="$(docker volume inspect --format '{{index .Labels "com.docker.compose.project"}}' hr-ats_media)"
+[[ "$media_owner" == hr-ats ]] || { echo 'Media volume не принадлежит проекту; запуск остановлен'; exit 1; }
+docker run --rm --user 0 --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --mount type=volume,source=hr-ats_media,target=/app/private-media,volume-nocopy hr-ats-ops:local media-init
 old_web="$(docker ps -q --filter label=com.docker.compose.project=hr-ats --filter label=com.docker.compose.service=web)"
 rollback_tag=""
 old_asr="$(docker ps -q --filter label=com.docker.compose.project=hr-ats --filter label=com.docker.compose.service=asr)"
@@ -109,7 +116,7 @@ compose build web backup
 app_services=(web worker scheduler backup)
 if [[ "$APP_ASR_ENABLED" == true ]]; then
   compose --profile asr build asr
-  compose --profile asr run --rm --no-deps --user 0 --volume hr-ats_asr-models:/models:rw asr python -m core.asr_bootstrap
+  compose --profile asr run --rm --no-deps --user 0 --cap-add DAC_OVERRIDE --volume hr-ats_asr-models:/models:rw asr python -m core.asr_bootstrap
   app_services+=(asr)
 fi
 compose up -d --wait --wait-timeout 120 postgres
