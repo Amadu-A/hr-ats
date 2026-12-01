@@ -128,4 +128,4 @@ compose --profile asr up -d --wait --wait-timeout 240 "${app_services[@]}"
 compose exec -T web python -c 'import urllib.request; assert urllib.request.urlopen("http://localhost:8000/health/ready",timeout=5).status==200; assert urllib.request.urlopen("http://localhost:8000/login/",timeout=5).status==200; print("HTTP readiness и форма входа: OK")'
 compose ps
 trap - ERR
-printf 'HR ATS готов. Привязка: %s:%s. Внешнюю достижимость проверяйте с клиентской машины.\n' "$APP_BIND_IP" "$APP_WEB_PORT"
+printf 'HR ATS готов. Публикация: %s. Внешнюю достижимость проверяйте с клиентской машины.\n' "$(compose port web 8000)"

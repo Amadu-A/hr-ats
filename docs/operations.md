@@ -77,6 +77,33 @@ ssh -N -L 8093:127.0.0.1:8093 main@aistation
 
 Открыть `http://localhost:8093/`, администрирование — `/admin/`, интеграции — `/integrations/`.
 Для LAN/HTTPS перед изменением bind/hosts/origins/cookies необходимо согласовать схему.
+
+На aistation согласована HTTP-публикация `http://192.168.55.3:8093/`.
+Серверный `compose.override.yaml` исключён из Git; Compose автоматически применяет
+его при `bash scripts/up.sh` и обычных операторских командах. `.env` содержит только
+секреты. Значения environment читает существующий Pydantic Settings.
+Для этого host override имеет следующее содержимое (требуется Compose >= 2.24.4):
+
+```yaml
+# compose.override.yaml
+services:
+  web:
+    ports: !override
+      - "192.168.55.3:8093:8000"
+    environment:
+      DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1,192.168.55.3"
+      DJANGO_CSRF_TRUSTED_ORIGINS: "http://192.168.55.3:8093"
+      DJANGO_SECURE_COOKIES: "false"
+      DJANGO_SSL_REDIRECT: "false"
+```
+
+`!override` заменяет исходную публикацию целиком. После изменения достаточно
+`docker compose config --quiet` и
+`docker compose up -d --no-build --no-deps --wait web`. Откат этого переключения:
+переместить override в закрытую `.tmp/`, повторить ту же команду и открыть
+прежний SSH-туннель. БД и shared services не пересоздаются.
+Для HTTPS необходимо отдельно настроить TLS, доверенный origin и secure cookies.
+
 Все подключения project volumes используют `nocopy`: backup не меняет владельца
 пустого media. Перед запуском короткий init-helper устанавливает права только
 корня собственного `hr-ats_media`; runtime web/workers остаётся non-root без capabilities.

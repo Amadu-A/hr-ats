@@ -233,3 +233,6 @@ __marimo__/
 
 examples/
 .examples/
+
+# Локальная публикация конкретного Docker host; секреты остаются в .env.
+/compose.override.yaml
