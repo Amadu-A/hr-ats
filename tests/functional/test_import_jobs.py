@@ -3,6 +3,7 @@
 
 from datetime import timedelta
 from io import BytesIO
+from types import SimpleNamespace
 
 import pytest
 from django.utils import timezone
@@ -140,3 +141,56 @@ def test_import_cannot_replace_record_by_internal_id(team, vacancy):
         container.directory_service().import_rows(team.admin.actor, rows, apply=True)
     assert error.value.code == "import_fields"
     assert Unit.objects.get(pk=vacancy["unit_id"]).name == "Синтетическое подразделение"
+
+
+def test_russian_scan_uses_configured_cpu_ocr_and_keeps_original(team, monkeypatch):
+    """Скан отправляется существующему CPU OCR с ISO-языками; исходный файл не меняется."""
+    from PIL import Image
+    from pypdf import PdfReader
+
+    stream = BytesIO()
+    Image.new("RGB", (300, 200), "white").save(stream, format="PDF")
+    content = stream.getvalue()
+    assert not PdfReader(BytesIO(content)).pages[0].extract_text()
+    saved = container.storage().save(BytesIO(content), "scan.pdf", {".pdf"})
+    processor = container.job_service().documents
+    monkeypatch.setattr(
+        processor.integrations,
+        "runtime",
+        lambda slug: ({"enabled": True}, {"api_key": "synthetic-key"}),
+    )
+    requests = []
+
+    def converted(method, url, **kwargs):
+        """Проверяет документированный контракт без внешнего запроса в CI."""
+        requests.append(kwargs["data"])
+        return SimpleNamespace(
+            json=lambda: {"document": {"md_content": "Образование: высшее техническое."}}
+        )
+
+    monkeypatch.setattr(processor.http, "request", converted)
+    text = processor.text({**saved, "kind": "resume"})
+    assert "Образование" in text
+    assert requests[0]["ocr_preset"] == "tesseract"
+    assert requests[0]["ocr_lang"] == ["iso:ru", "iso:en"]
+    with container.storage().open(saved["path"]) as original:
+        assert original.read() == content
+
+
+def test_ocr_missing_result_is_diagnosable(team, monkeypatch):
+    """Docling 404 при отсутствующем OCR-результате не выдаётся за успешный разбор документа."""
+    processor = container.job_service().documents
+    monkeypatch.setattr(
+        processor.integrations,
+        "runtime",
+        lambda slug: ({"enabled": True}, {"api_key": "synthetic-key"}),
+    )
+
+    def failed(*args, **kwargs):
+        """Воспроизводит ответ живого стенда при отсутствии OCR-весов."""
+        raise BusinessError("external_http_404", "Synthetic result missing", 502)
+
+    monkeypatch.setattr(processor.http, "request", failed)
+    with pytest.raises(BusinessError) as error:
+        processor._ocr(b"synthetic", "scan.pdf")
+    assert error.value.code == "docling_ocr_unavailable"

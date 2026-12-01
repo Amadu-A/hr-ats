@@ -34,6 +34,10 @@ SMTP. При timeout/обрыве во время отправки состоя�
 [Docling usage](https://github.com/docling-project/docling-serve/blob/main/docs/usage.md).
 Фактическая схема shared Docling проверяется через его OpenAPI; multipart `/v1/convert/file`
 использует `X-Api-Key`. Внешние токены и документы не передаются внешним AI API.
+Для русского OCR baseline задаёт существующий CPU preset `tesseract` и языки
+`iso:ru,iso:en`; сервер должен иметь `rus` и `eng` в `tesseract --list-langs`.
+Это параметры конкретного запроса. Shared-модели и настройки контейнера не изменяются.
+Коды `iso:` соответствуют [действующему контракту языков Docling](https://github.com/docling-project/docling/blob/main/docs/concepts/OCR.md).
 
 HH и Google требуют зарегистрированного callback `/oauth/hh/` и
 `/oauth/google_calendar/` на согласованном адресе приложения; домен должен входить

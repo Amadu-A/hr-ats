@@ -131,17 +131,31 @@ class DocumentProcessor:
             raise BusinessError(
                 "docling_not_configured", "Для скана требуется настроенный Docling.", 503
             )
-        response = self.http.request(
-            "POST",
-            self.settings.docling_base_url.rstrip("/") + "/v1/convert/file",
-            internal=True,
-            files={
-                "files": ("document.pdf" if name.endswith(".pdf") else "document.docx", content)
-            },
-            data={"to_formats": "md", "do_ocr": "true", "ocr_lang": ["ru", "en"]},
-            headers={"X-Api-Key": secrets["api_key"]},
-            timeout=self.settings.ai_timeout_seconds,
-        ).json()
+        try:
+            response = self.http.request(
+                "POST",
+                self.settings.docling_base_url.rstrip("/") + "/v1/convert/file",
+                internal=True,
+                files={
+                    "files": ("document.pdf" if name.endswith(".pdf") else "document.docx", content)
+                },
+                data={
+                    "to_formats": "md",
+                    "do_ocr": "true",
+                    "ocr_preset": self.settings.docling_ocr_preset,
+                    "ocr_lang": self.settings.docling_ocr_languages.split(","),
+                },
+                headers={"X-Api-Key": secrets["api_key"]},
+                timeout=self.settings.ai_timeout_seconds,
+            ).json()
+        except BusinessError as error:
+            if error.code == "external_http_404":
+                raise BusinessError(
+                    "docling_ocr_unavailable",
+                    "Docling не завершил OCR. Проверьте выбранный OCR preset, языки и доступные модели shared-сервиса.",
+                    503,
+                ) from None
+            raise
         text = (response.get("document") or {}).get("md_content", "")
         if not isinstance(text, str) or not text.strip():
             raise BusinessError("docling_empty", "Docling не вернул текст документа.", 502)

@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     shared_embedding_base_url: str = "http://shared-embedding:8000/v1"
     shared_embedding_model: str = "shared-embedding"
     docling_base_url: str = "http://docling-eval:5001"
+    docling_ocr_preset: str = "tesseract"
+    docling_ocr_languages: str = "iso:ru,iso:en"
     asr_enabled: bool = True
     asr_model: str = "/models/current"
     asr_source_repository: str = ""
