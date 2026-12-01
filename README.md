@@ -44,6 +44,9 @@ Windows: `./ops/check-quality.ps1`. Если Windows PowerShell запрещае
 `powershell -ExecutionPolicy Bypass -File ./ops/check-quality.ps1`.
 Linux, включая PostgreSQL и Chromium: `bash scripts/test.sh`.
 Команды показывают логи; для внутренних прогонов можно явно перенаправить их в `.tmp/logs/`.
+В Windows временные каталоги pytest и его кэш разделены по SID пользователя;
+загруженные тестовые документы изолированы для каждого теста. Это позволяет
+запускать проверку владельцу проекта и Codex без конфликта прав на приватные файлы.
 
 Подробнее: [архитектура и контракты](docs/architecture.md),
 [эксплуатация, импорт и восстановление](docs/operations.md),

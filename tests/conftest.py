@@ -16,10 +16,11 @@ from repositories.directory import bootstrap_roles
 
 
 @pytest.fixture(autouse=True)
-def isolated_configuration(settings, monkeypatch):
+def isolated_configuration(settings, monkeypatch, tmp_path):
     """Изолирует файловое хранилище и инфраструктурный cache каждого теста."""
     monkeypatch.setenv("APP_ENV", "testing")
-    monkeypatch.setenv("MEDIA_ROOT", ".tmp/test-media")
+    settings.MEDIA_ROOT = tmp_path / "media"
+    monkeypatch.setenv("MEDIA_ROOT", str(settings.MEDIA_ROOT))
     container.configuration.cache_clear()
     yield
     container.configuration.cache_clear()
