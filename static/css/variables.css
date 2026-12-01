@@ -1,0 +1,5 @@
+/* static/css/variables.css */
+/* Цвета, размеры и локальные шрифты соответствуют renders/neo_term_v12.html. */
+@font-face { font-family: Inter; src: url("../fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: Tektur; src: url("../fonts/Tektur.ttf") format("truetype"); font-weight: 400 900; font-display: swap; }
+:root { --bg: #f5f4f2; --surface: #fff; --text: #1a1a1a; --muted: #6b6b6b; --accent: #af2750; --accent-dim: #af275014; --secondary: #306898; --green: #2c9664; --warning: #d29922; --danger: #b3271e; --border: #e2e0db; --radius: 12px; --shadow: 0 1px 2px #1414130a, 0 8px 24px #14141308; }

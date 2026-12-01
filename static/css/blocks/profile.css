@@ -1,0 +1,23 @@
+/* static/css/blocks/profile.css */
+/* Профили, анкеты, шаги, история и фактический денежный расчёт вахты. */
+.profile__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.profile__grid h3 { font-family: Inter, sans-serif; text-transform: none; color: var(--muted); letter-spacing: 0; }
+.profile__traits { display: flex; gap: 7px; flex-wrap: wrap; }
+.profile__definitions { display: grid; grid-template-columns: minmax(130px, 36%) 1fr; margin: 14px 0; gap: 10px 20px; }
+.profile__definitions dt { color: var(--muted); }
+.profile__definitions dd { margin: 0; overflow-wrap: anywhere; }
+.profile__progress { width: 100%; accent-color: var(--secondary); height: 7px; display: block; margin: 14px 0 24px; }
+.profile__suggestion { margin-top: 10px; font-size: 12px; }
+.profile__suggestion summary { font-weight: 400; color: var(--secondary); }
+.stepper { display: flex; gap: 0; padding: 0; list-style: none; margin: 20px 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; width: fit-content; }
+.stepper li { padding: 9px 20px; background: var(--surface); border-right: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.stepper li[aria-current] { background: var(--accent); color: #fff; }
+.timeline { list-style: none; padding-left: 18px; border-left: 2px solid var(--border); }
+.timeline li { position: relative; padding: 0 0 20px 12px; }
+.timeline li::before { content: ""; width: 8px; height: 8px; background: var(--secondary); border-radius: 50%; position: absolute; left: -23px; top: 7px; }
+.timeline time { color: var(--muted); display: block; font-size: 12px; }
+.timeline p { margin: 6px 0; }
+.document-list { list-style: none; padding: 0; }
+.document-list li { padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.question { margin: 18px 0; }
+.budget__total { font-family: Tektur, sans-serif; font-size: 24px; color: var(--accent); }

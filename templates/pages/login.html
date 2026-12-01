@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+<!-- templates/pages/login.html -->
+<!-- Вход по штатной Django-форме без самостоятельной регистрации. -->
+{% block content %}<section class="login card"><div class="login__brand">НЕО-ТЕРМ</div><h1>Подбор персонала</h1><p class="muted">Войдите в свою рабочую учётную запись</p>
+  <form method="post" class="form">{% csrf_token %}{{ form.non_field_errors }}{% include "components/form.html" %}<input type="hidden" name="next" value="{{ next }}"><button class="button button--primary">Войти</button></form>
+</section>{% endblock %}

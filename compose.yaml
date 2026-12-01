@@ -1,0 +1,150 @@
+# compose.yaml
+# PostgreSQL и файлы изолированы; RabbitMQ/AI используются по внешним контрактам ai-shared.
+name: hr-ats
+x-logging: &logging
+  driver: local
+  options: {max-size: "10m", max-file: "5"}
+x-app: &app
+  image: hr-ats:${HR_ATS_IMAGE_TAG:-local}
+  build: {context: ., target: base}
+  env_file:
+    - .env.example
+    - path: .env
+      required: false
+  environment:
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Требуется bootstrap DJANGO_SECRET_KEY}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Требуется bootstrap POSTGRES_PASSWORD}
+    RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Требуется bootstrap RABBITMQ_PASSWORD}
+    INTEGRATION_CREDENTIALS_KEY: ${INTEGRATION_CREDENTIALS_KEY:?Требуется bootstrap INTEGRATION_CREDENTIALS_KEY}
+  volumes: [media:/app/private-media, asr-models:/models:ro]
+  networks: [private, shared]
+  restart: unless-stopped
+  logging: *logging
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  depends_on:
+    postgres: {condition: service_healthy}
+services:
+  postgres:
+    image: postgres:17.11-bookworm
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hr_ats}
+      POSTGRES_USER: ${POSTGRES_USER:-hr_ats}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Требуется bootstrap POSTGRES_PASSWORD}
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    networks: [private]
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 2g
+    cpus: 2
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  web:
+    <<: *app
+    ports: ['${WEB_BIND_IP:-127.0.0.1}:${WEB_PORT:-8093}:8000']
+    mem_limit: 2g
+    cpus: 2
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://localhost:8000/health/ready", timeout=5)']
+      interval: 15s
+      timeout: 8s
+      retries: 8
+      start_period: 30s
+  worker:
+    <<: *app
+    command: [celery, -A, workers.celery_app, worker, --loglevel=INFO, --concurrency=2, '--hostname=worker@%h', -Q, 'hr-ats.documents,hr-ats.notifications,hr-ats.integrations']
+    mem_limit: 3g
+    cpus: 2
+    healthcheck:
+      test: [CMD-SHELL, 'celery -A workers.celery_app inspect ping -d "worker@$$HOSTNAME" --timeout=5']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+  scheduler:
+    <<: *app
+    command: [celery, -A, workers.celery_app, beat, --loglevel=INFO, --schedule=.tmp/celerybeat-schedule, --pidfile=.tmp/celerybeat.pid]
+    mem_limit: 512m
+    cpus: 0.5
+    healthcheck:
+      test: [CMD, python, -c, 'import os,pathlib; os.kill(int(pathlib.Path(".tmp/celerybeat.pid").read_text()),0)']
+      interval: 30s
+      timeout: 5s
+      retries: 5
+  asr:
+    <<: *app
+    profiles: [asr]
+    image: hr-ats-asr:${HR_ATS_IMAGE_TAG:-local}
+    build: {context: ., target: asr}
+    mem_limit: 6g
+    cpus: 4
+    volumes: [media:/app/private-media, asr-models:/models:ro]
+    healthcheck:
+      test: [CMD-SHELL, 'celery -A workers.celery_app inspect ping -d "asr@$$HOSTNAME" --timeout=5']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+  backup:
+    build: {context: ., target: backup}
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-hr_ats}
+      PGUSER: ${POSTGRES_USER:-hr_ats}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Требуется bootstrap POSTGRES_PASSWORD}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+    volumes: [media:/media:ro, backups:/backups]
+    networks: [private]
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, 'test -n "$$(find /backups -maxdepth 1 -name "hr-ats-*.complete" -mmin -1500 -print -quit)"']
+      interval: 60s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+  test-postgres:
+    image: postgres:17.11-bookworm
+    profiles: [tests]
+    environment: {POSTGRES_DB: hr_ats_tests, POSTGRES_USER: hr_ats_tests, POSTGRES_PASSWORD: isolated-tests-only}
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [test-private]
+    logging: *logging
+    healthcheck:
+      test: [CMD, pg_isready, -U, hr_ats_tests, -d, hr_ats_tests]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  tests:
+    build: {context: ., target: testing}
+    profiles: [tests]
+    environment:
+      APP_ENV: testing
+      DJANGO_SETTINGS_MODULE: config.testing
+      DATABASE_ENGINE: postgresql
+      POSTGRES_HOST: test-postgres
+      POSTGRES_DB: hr_ats_tests
+      POSTGRES_USER: hr_ats_tests
+      POSTGRES_PASSWORD: isolated-tests-only
+      DJANGO_SECRET_KEY: synthetic-testing-only
+      INTEGRATION_CREDENTIALS_KEY: c3ludGhldGljLXRlc3RzLWtleS0wMDAwMDAwMDAwMDA=
+      RUN_E2E: 'true'
+      MEDIA_ROOT: .tmp/test-media
+    volumes: [./.tmp/reports:/app/.tmp/reports, ./.tmp/browser:/app/.tmp/browser]
+    networks: [test-private]
+    logging: *logging
+    depends_on:
+      test-postgres: {condition: service_healthy}
+networks:
+  private: {}
+  test-private: {internal: true}
+  shared: {external: true, name: '${SHARED_NETWORK:-ai-shared}'}
+volumes:
+  postgres-data: {}
+  media: {}
+  backups: {}
+  asr-models: {}

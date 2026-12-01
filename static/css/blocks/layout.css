@@ -1,0 +1,42 @@
+/* static/css/blocks/layout.css */
+/* Общая оболочка, навигация, карточки и статусы без изменения компоновки макета. */
+.page__content { padding: 24px 32px 40px; max-width: 1920px; margin: auto; min-height: calc(100vh - 145px); }
+.page__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 20px; }
+.page__heading p { margin-bottom: 0; }
+.page__back { display: inline-block; margin-bottom: 20px; font-size: 13px; }
+.page__footer { padding: 16px 32px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; }
+.page__skip { position: absolute; left: 12px; top: -100px; z-index: 200; background: white; padding: 10px; }
+.page__skip:focus { top: 10px; }
+.header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 32px; display: flex; align-items: center; gap: 32px; flex-wrap: wrap; position: sticky; top: 0; z-index: 20; }
+.header__brand { display: flex; gap: 10px; align-items: center; color: var(--text); font-family: Tektur, sans-serif; font-weight: 700; font-size: 16px; flex-shrink: 0; }
+.header__brand small { font-family: Inter, sans-serif; font-size: 11px; font-weight: 400; }
+.header__mark { background: var(--accent); color: #fff; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; font-size: 15px; }
+.header__nav { display: flex; flex: 1; gap: 4px; flex-wrap: wrap; }
+.header__nav a { padding: 8px 12px; border-radius: 8px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.header__nav a[aria-current], .header__nav a:hover { background: var(--accent-dim); color: var(--accent); }
+.header__account { position: relative; }
+.header__account summary { font-size: 13px; }
+.header__menu { position: absolute; right: 0; top: 36px; min-width: 240px; background: var(--surface); padding: 14px; border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: 10px; display: grid; gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; margin-bottom: 16px; min-width: 0; }
+.notice { background: #edf3f8; border: 1px solid #cedde9; padding: 14px 18px; border-radius: 9px; margin: 16px 0; }
+.notice--success { background: #2c966415; border-color: #2c966440; }
+.notice--error, .notice--warning { background: #d2992215; border-color: #d2992260; }
+.badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; background: #6b6b6b14; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.badge--recruiting, .badge--approved, .badge--connected, .badge--completed, .badge--signed, .badge--succeeded, .badge--passed { background: #2c96641f; color: #20784e; }
+.badge--approval, .badge--pending, .badge--ready, .badge--interview, .badge--running { background: #d2992222; color: #80600b; }
+.badge--offer, .badge--sent, .badge--start, .badge--ai { background: #3068981a; color: var(--secondary); }
+.badge--new { background: var(--accent-dim); color: var(--accent); }
+.badge--rejected, .badge--failed, .badge--connection_error, .badge--uncertain { background: #b3271e15; color: var(--danger); }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 20px; align-items: center; }
+.tabs a { padding: 9px 15px; border-radius: 8px; color: var(--muted); font-weight: 600; font-size: 13px; }
+.tabs a[aria-current] { background: var(--accent); color: #fff; }
+.tabs a:hover:not([aria-current]) { background: var(--accent-dim); }
+.tabs--card { background: var(--surface); border: 1px solid var(--border); padding: 4px; border-radius: 10px; width: fit-content; }
+.stats { display: flex; flex-wrap: wrap; padding: 4px; }
+.stats > div { flex: 1 1 180px; padding: 14px 20px; border-right: 1px solid var(--border); }
+.stats > div:last-child { border: 0; }
+.stats strong { display: block; font-family: Tektur, sans-serif; font-size: 18px; }
+.stats span { color: var(--muted); font-size: 12px; }
+.login { max-width: 430px; margin: 10vh auto 0; padding: 32px; }
+.login h1 { font-size: 23px; }
+.login__brand { font-family: Tektur, sans-serif; color: var(--accent); margin-bottom: 32px; font-weight: 700; font-size: 18px; }

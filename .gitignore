@@ -1,3 +1,12 @@
+# .gitignore
+# Локальные секреты, артефакты проверок и исходные корпоративные примеры не входят в Git.
+.tmp/
+.env.*
+!.env.example
+private-media/
+*.pem
+*.key
+.idea/
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

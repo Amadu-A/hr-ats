@@ -1,0 +1,18 @@
+<!-- templates/components/header.html -->
+<!-- Навигация и штатный выход POST; скрытие ссылок лишь дополняет серверную авторизацию. -->
+<header class="header">
+  <a href="/" class="header__brand"><span class="header__mark">НТ</span><span>НЕО-ТЕРМ<small>Подбор персонала</small></span></a>
+  <nav class="header__nav" aria-label="Основная навигация">
+    <a href="/" {% if page == 'board' or page == 'vacancy' or page == 'candidate' %}aria-current="page"{% endif %}>Вакансии</a>
+    {% if can.decide or can.interview %}<a href="/tasks/" {% if page == 'tasks' %}aria-current="page"{% endif %}>Мои согласования</a>{% endif %}
+    {% if can.onboard or can.recruit or can.it_execute %}<a href="/hires/" {% if page == 'hires' %}aria-current="page"{% endif %}>Новые сотрудники</a>{% endif %}
+    {% if can.recruit %}<a href="/reserve/" {% if page == 'reserve' %}aria-current="page"{% endif %}>Резерв кадров</a>{% endif %}
+    <a href="/analytics/" {% if page == 'analytics' %}aria-current="page"{% endif %}>Аналитика</a>
+  </nav>
+  <details class="header__account"><summary>{{ user.get_full_name|default:user.username }}</summary><div class="header__menu">
+    {% if can.manage_directory %}<a href="/directories/">Справочники</a>{% endif %}
+    {% if can.configure %}<a href="/integrations/">Настройки интеграций</a>{% endif %}
+    {% if user.is_staff %}<a href="/admin/">Пользователи и права</a>{% endif %}
+    <form action="/logout/" method="post">{% csrf_token %}<button class="button button--ghost">Выйти</button></form>
+  </div></details>
+</header>

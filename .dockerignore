@@ -1,0 +1,16 @@
+# .dockerignore
+# Образ содержит только код и синтетические тесты, без локальных секретов и корпоративных файлов.
+.git/
+.env
+.env.*
+!.env.example
+.tmp/
+.venv/
+examples/
+.examples/
+.idea/
+private-media/
+*.log
+*.pem
+*.key
+**/__pycache__/

@@ -1,0 +1,124 @@
+# tests/functional/test_import_jobs.py
+"""Идемпотентный импорт, повторная доставка и сохранение ручных значений анкеты."""
+
+from datetime import timedelta
+from io import BytesIO
+
+import pytest
+from django.utils import timezone
+
+from core import container
+from domain.common import BusinessError
+from persistence_app.models import Candidate, Employee, Job, Position, Unit
+
+
+def test_organization_preview_repeat_and_manual_conflict(team):
+    """Preview не пишет БД; повтор не дублирует записи и не затирает ручную правку."""
+    rows = [
+        {
+            "kind": "units",
+            "values": {"external_key": "synthetic-root", "name": "Синтетическая компания"},
+        },
+        {
+            "kind": "units",
+            "values": {
+                "external_key": "synthetic-child",
+                "parent_key": "synthetic-root",
+                "name": "Синтетический отдел",
+            },
+        },
+        {
+            "kind": "positions",
+            "values": {
+                "external_key": "synthetic-pos",
+                "unit_key": "synthetic-child",
+                "name": "Инженер",
+            },
+        },
+        {
+            "kind": "employees",
+            "values": {
+                "external_key": "synthetic-person",
+                "unit_key": "synthetic-child",
+                "position_key": "synthetic-pos",
+                "full_name": "Синтетический Сотрудник",
+            },
+        },
+    ]
+    service = container.directory_service()
+    preview = service.import_rows(team.admin.actor, rows)
+    assert preview["created"] == 4 and Unit.objects.count() == 0
+    applied = service.import_rows(team.admin.actor, rows, apply=True)
+    assert applied["created"] == 4
+    repeated = service.import_rows(team.admin.actor, rows, apply=True)
+    assert repeated["created"] == 0 and repeated["skipped"] == 4
+    unit = Unit.objects.get(external_key="synthetic-child")
+    assert unit.parent.external_key == "synthetic-root"
+    Employee.objects.filter(external_key="synthetic-person").update(full_name="Ручная правка HR")
+    conflict = service.import_rows(team.admin.actor, rows, apply=True)
+    assert len(conflict["conflicts"]) == 1
+    assert Employee.objects.get(external_key="synthetic-person").full_name == "Ручная правка HR"
+    assert Employee.objects.count() == Position.objects.count() == 1
+
+
+def test_job_claim_prevents_duplicate_delivery(team):
+    """Два consumer не исполняют одно queued задание одновременно."""
+    repository = container.notification_service().jobs
+    job = repository.enqueue(
+        "extract", {"document_id": "synthetic"}, "synthetic-key", team.hr.actor.id
+    )
+    assert repository.claim(job["id"], 900, 3)["attempts"] == 1
+    assert repository.claim(job["id"], 900, 3) is None
+    repository.finish(job["id"], "succeeded")
+    assert repository.claim(job["id"], 900, 3) is None
+
+
+def test_expired_job_is_recoverable_and_attempts_bounded(team):
+    """Потерянный worker восстанавливается по lease, но не создаёт бесконечный retry."""
+    repository = container.notification_service().jobs
+    job = repository.enqueue("extract", {}, "synthetic-expired", team.hr.actor.id)
+    repository.claim(job["id"], 60, 1)
+    Job.objects.filter(pk=job["id"]).update(lease_until=timezone.now() - timedelta(seconds=1))
+    assert repository.claim(job["id"], 60, 1) is None
+    assert Job.objects.get(pk=job["id"]).status == "failed"
+
+
+def test_ai_extraction_does_not_replace_confirmed_fields(team, candidate, monkeypatch):
+    """Результат модели остаётся предложением и не меняет проверенные контакты или решение."""
+    content = container.renderer().render(
+        "Синтетическое резюме", [("Образование", "Синтетическое образование")], "pdf"
+    )
+    document = container.recruitment_service().upload(
+        team.hr.actor,
+        candidate["vacancy_id"],
+        candidate["id"],
+        "resume",
+        BytesIO(content),
+        "resume.pdf",
+    )
+    service = container.job_service()
+    monkeypatch.setattr(service.documents, "text", lambda _: "Синтетический текст")
+    monkeypatch.setattr(
+        service.documents,
+        "extract",
+        lambda *args: {
+            "fields": [
+                {"field": "email", "value": "wrong@example.invalid", "quote": "Синтетический текст"}
+            ]
+        },
+    )
+    job = Job.objects.get(key="document:" + document["id"])
+    service.execute(str(job.id))
+    stored = Candidate.objects.get(pk=candidate["id"])
+    assert stored.email == "candidate@example.invalid"
+    assert "email" not in stored.ai_suggestions
+    assert stored.status == "interview"
+
+
+def test_corrupt_pdf_is_a_diagnosable_error(team):
+    """Повреждённый PDF не выдаётся за успешное извлечение."""
+    saved = container.storage().save(BytesIO(b"%PDF-invalid"), "broken.pdf", {".pdf"})
+    processor = container.job_service().documents
+    with pytest.raises(BusinessError) as error:
+        processor.text({**saved, "kind": "resume"})
+    assert error.value.code == "document_corrupt"

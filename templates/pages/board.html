@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% load static ats %}
+<!-- templates/pages/board.html -->
+<!-- Главная Kanban-доска по макету: фактические статусы, поиск, фильтры и создание заявки. -->
+{% block scripts %}<script src="{% static 'js/features/board.js' %}" defer></script>{% endblock %}
+{% block content %}
+<section class="page__heading"><div><h1>Подбор персонала</h1><p class="muted">От заявки до выхода нового сотрудника · {{ total }} вакансий</p></div><div class="form__actions">{% if can.manage_directory %}<a class="button button--outline" href="/directories/">Справочники</a>{% endif %}{% if can.request_vacancy %}<a class="button button--primary" href="/vacancies/new/">＋ Новая заявка</a>{% endif %}</div></section>
+<section class="toolbar" aria-label="Поиск и фильтры вакансий"><nav class="tabs" aria-label="Фильтры"><a href="/" {% if not request.GET.mode %}aria-current="page"{% endif %}>Все</a><a href="/?mode=action" {% if request.GET.mode == 'action' %}aria-current="page"{% endif %}>Требуют действия</a><a href="/?mode=shift" {% if request.GET.mode == 'shift' %}aria-current="page"{% endif %}>Вахта</a></nav><label class="toolbar__search">Поиск<input class="form__input" type="search" placeholder="Должность или подразделение" data-board-search></label></section>
+<div class="board" data-board>{% for column in columns %}<section class="board__column" data-column="{{ column.key }}"><h2 class="board__title">{{ column.title }} <span class="badge" data-column-count>{{ column.vacancies|length }}</span></h2>
+{% for vacancy in column.vacancies %}<article class="card board__card" data-vacancy-card data-search="{{ vacancy.title }} {{ vacancy.unit_name }} {{ vacancy.hr_name }}"><a class="board__link" href="/vacancies/{{ vacancy.id }}/"><h3>{{ vacancy.title }}</h3><p class="muted">{{ vacancy.unit_name }}</p><div class="board__meta"><span class="badge badge--{{ vacancy.status }}">{% if vacancy.status == 'new' %}Ждёт HR{% else %}{{ vacancy.status|label }}{% endif %}</span><span>{{ vacancy.candidate_count }} кандидатов</span></div><p class="board__owner">{{ vacancy.hr_name }}{% if vacancy.employment_type == 'shift' %} · Вахта{% endif %}</p></a></article>{% empty %}<p class="board__empty">Вакансий пока нет</p>{% endfor %}
+</section>{% endfor %}</div><p class="muted" role="status" data-search-result></p>
+{% endblock %}

@@ -1,0 +1,10 @@
+<!-- templates/components/route_row.html -->
+<!-- Одна строка версии маршрута с конкретным исполнителем и обязательностью. -->
+<fieldset class="route__row" data-route-row><legend>Шаг маршрута</legend>
+  <label>Действие<input class="form__input" name="route_title" value="{{ step.title }}" required></label>
+  <label>Ответственный<select class="form__input" name="route_assignee_id" required><option value="">Выберите пользователя</option>{% for person in users %}<option value="{{ person.id }}" {% if person.id == step.assignee_id %}selected{% endif %}>{{ person.name }}</option>{% endfor %}</select></label>
+  <label>Роль<select class="form__input" name="route_role"><option value="manager">Руководитель</option><option value="hr" {% if step.role == 'hr' %}selected{% endif %}>HR</option><option value="executive" {% if step.role == 'executive' %}selected{% endif %}>Исполнительный директор</option><option value="economist" {% if step.role == 'economist' %}selected{% endif %}>Экономист</option><option value="director" {% if step.role == 'director' %}selected{% endif %}>Генеральный директор</option></select></label>
+  <label>Тип<select class="form__input" name="route_kind"><option value="approval">Согласование</option><option value="interview" {% if step.kind == 'interview' %}selected{% endif %}>Собеседование</option><option value="preapproval" {% if step.kind == 'preapproval' %}selected{% endif %}>Предсогласование</option></select></label>
+  <label>Обязательность<select class="form__input" name="route_required"><option value="true">Обязательный</option><option value="false" {% if step.required == False %}selected{% endif %}>Необязательный</option></select></label>
+  <div class="form__actions"><button type="button" class="button button--ghost" data-route-up aria-label="Переместить шаг вверх">↑</button><button type="button" class="button button--ghost" data-route-down aria-label="Переместить шаг вниз">↓</button><button type="button" class="button button--danger" data-route-remove>Удалить шаг</button></div>
+</fieldset>

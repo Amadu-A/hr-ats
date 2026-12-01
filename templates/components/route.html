@@ -1,0 +1,9 @@
+<!-- templates/components/route.html -->
+<!-- Доступный редактор строк маршрута; JS переставляет DOM, правила проверяет application. -->
+<div data-route-editor>
+  <div data-route-rows>
+    {% for step in vacancy.route %}{% include "components/route_row.html" %}{% empty %}{% include "components/route_row.html" %}{% endfor %}
+  </div>
+  <template data-route-template>{% include "components/route_row.html" with step=None %}</template>
+  <button type="button" class="button button--outline" data-route-add>＋ Добавить шаг</button>
+</div>

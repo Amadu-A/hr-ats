@@ -1,0 +1,10 @@
+/* static/css/style.css */
+/* Единый entrypoint визуального языка исходного макета; стили разделены по ответственности. */
+@import url("./variables.css");
+@import url("./global.css");
+@import url("./blocks/layout.css");
+@import url("./blocks/form.css");
+@import url("./blocks/board.css");
+@import url("./blocks/table.css");
+@import url("./blocks/profile.css");
+@import url("./responsive.css");

@@ -1,0 +1,9 @@
+<!-- templates/components/upload.html -->
+<!-- Загрузка приватного оригинала; URL создаётся только после проверки прав на сервере. -->
+<form class="form form--upload" action="/uploads/{{ vacancy_id }}/" method="post" enctype="multipart/form-data">
+  {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="candidate_id" value="{{ candidate_id|default:'' }}">
+  <label>Вид материала<select name="kind" class="form__input">{% if candidate_id %}<option value="resume">Резюме PDF/DOCX</option><option value="screening">Отчёт Контур.Фокуса PDF</option><option value="employment">Трудовая</option><option value="recording">Запись интервью</option><option value="test_answer">Ответ на тестовое</option><option value="signed_offer">Подписанный оффер</option><option value="other">Другой документ</option>{% else %}<option value="test_task">Файл тестового задания</option><option value="recording">Запись интервью: новые вопросы</option><option value="other">Другой документ</option>{% endif %}</select></label>
+  <label>Оригинал до 200 МБ<input class="form__input" type="file" name="file" required></label>
+  <label>Основание обработки записи (обязательно для аудио/видео)<input class="form__input" name="processing_basis" maxlength="500"></label>
+  <button class="button button--secondary">Загрузить оригинал</button>
+</form>

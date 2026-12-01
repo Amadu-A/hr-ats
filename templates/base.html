@@ -1,0 +1,24 @@
+<!-- templates/base.html -->
+<!-- Общая оболочка интерфейса по макету; данные выводятся только с autoescape Django. -->
+{% load static ats %}<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title|default:"HR ATS" }} · Нео-Терм</title>
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  <script src="{% static 'js/api.js' %}" defer></script>
+  <script src="{% static 'js/app.js' %}" defer></script>
+  <script src="{% static 'js/features/forms.js' %}" defer></script>
+  {% block scripts %}{% endblock %}
+</head>
+<body class="page">
+  <a class="page__skip" href="#main">Перейти к содержимому</a>
+  {% if user.is_authenticated %}{% include "components/header.html" %}{% endif %}
+  <main class="page__content" id="main">
+    {% for message in messages %}<p class="notice notice--{{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="page__footer">Нео-Терм · HR ATS <span>Внутренняя система подбора персонала</span></footer>
+</body>
+</html>

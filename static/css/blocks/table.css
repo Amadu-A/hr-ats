@@ -1,0 +1,15 @@
+/* static/css/blocks/table.css */
+/* Рабочие компактные таблицы и административная матрица настроек. */
+.table__scroll { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+.table th { color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); padding: 8px; }
+.table td { border-bottom: 1px solid var(--border); padding: 10px 8px; vertical-align: top; overflow-wrap: anywhere; }
+.table tbody tr:last-child td { border: 0; }
+.table td p { margin: 0 0 5px; }
+.table--settings { table-layout: fixed; }
+.table--settings th:nth-child(1) { width: 20%; }
+.table--settings th:nth-child(2) { width: 32%; }
+.table--settings th:nth-child(3) { width: 34%; }
+.table--settings th:nth-child(4) { width: 14%; }
+.table--settings .form__input { margin: 0; }
+.integration > summary { display: flex; align-items: center; justify-content: space-between; }

@@ -1,0 +1,7 @@
+# .gitattributes
+# Скрипты Linux сохраняются с LF независимо от платформы разработчика.
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.ps1 text eol=lf
+*.html text eol=lf

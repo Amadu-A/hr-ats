@@ -1,0 +1,43 @@
+# pyproject.toml
+# Зависимости Django-монолита и общие параметры проверок; временные данные изолированы в .tmp.
+[project]
+name = "hr-ats"
+version = "1.0.0"
+description = "Внутренняя система подбора персонала Нео-Терм"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "django>=5.2,<5.3", "djangorestframework>=3.16,<4", "drf-spectacular>=0.29,<1",
+  "pydantic-settings>=2.10,<3", "psycopg[binary]>=3.2,<4", "celery>=5.5,<6",
+  "gunicorn>=23,<24", "whitenoise>=6.9,<7", "httpx>=0.28,<1",
+  "cryptography>=46,<48", "python-docx>=1.2,<2", "openpyxl>=3.1,<4",
+  "pypdf>=6,<7", "reportlab>=4.4,<5", "python-dateutil>=2.9,<3",
+  "icalendar>=6,<8", "caldav>=2,<3",
+]
+
+[project.optional-dependencies]
+# faster-whisper 1.2.x использует metadata_errors, удалённый из PyAV 19.
+asr = ["faster-whisper>=1.2,<2", "av>=18,<19"]
+
+[dependency-groups]
+dev = ["pytest>=8.4,<10", "pytest-django>=4.11,<5", "ruff>=0.14,<1", "playwright>=1.55,<2"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.testing"
+pythonpath = ["src"]
+testpaths = ["tests"]
+cache_dir = ".tmp/pytest_cache"
+addopts = "--basetemp=.tmp/temp/pytest"
+markers = ["e2e: браузерная проверка", "postgresql: транзакции PostgreSQL"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+cache-dir = ".tmp/ruff_cache"
+exclude = [".tmp", "renders"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]

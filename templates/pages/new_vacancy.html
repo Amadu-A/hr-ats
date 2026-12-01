@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+<!-- templates/pages/new_vacancy.html -->
+<!-- Каскадное создание заявки и превью профиля/должности заказчика из реальных справочников. -->
+{% block content %}<a class="page__back" href="/">← К доске вакансий</a><section class="page__heading"><h1>Новая заявка на подбор</h1></section>
+<form class="card form form--grid" method="post" enctype="multipart/form-data" action="/actions/vacancy/create/" data-vacancy-form>{% csrf_token %}<input type="hidden" name="form" value="vacancy"><input type="hidden" name="next" value="/vacancies/new/">
+<div class="form__field">{{ form.unit_id.label_tag }}{{ form.unit_id }}</div>
+<label>Должность из справочника<select class="form__input" name="position_id" data-position-select><option value="">Указать новую должность</option>{% for position in choices.positions %}<option value="{{ position.id }}" data-unit="{{ position.unit_id }}" data-profile="{{ position.profile.requirements|default:'Профиль пока не заполнен' }}">{{ position.name }}</option>{% endfor %}</select></label>
+<div class="form__field">{{ form.title.label_tag }}{{ form.title }}</div>
+<label>Заказчик<select class="form__input" name="customer_employee_id" data-customer-select><option value="">Текущий пользователь</option>{% for employee in choices.employees %}<option value="{{ employee.id }}" data-position="{{ employee.position_id }}">{{ employee.full_name }}</option>{% endfor %}</select><small data-customer-position></small></label>
+<div class="form__field">{{ form.headcount.label_tag }}{{ form.headcount }}</div><div class="form__field">{{ form.employment_type.label_tag }}{{ form.employment_type }}</div><div class="form__field form__field--wide">{{ form.comment.label_tag }}{{ form.comment }}</div>
+<label class="form__field--wide">Необязательный Excel-профиль<input class="form__input" type="file" name="profile_file" accept=".xlsx"><small>До 10 МБ; одна строка positions с profile в нормализованном шаблоне справочников.</small></label><aside class="notice form__field--wide"><strong>Профиль выбранной должности</strong><p data-profile-preview>Выберите должность для просмотра требований</p></aside><div class="form__actions form__field--wide"><button class="button button--primary">Создать заявку</button><a class="button button--outline" href="/">Отмена</a></div>
+</form>{% endblock %}
