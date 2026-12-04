@@ -1,0 +1,7 @@
+<!-- static/favicon.svg -->
+<!-- Монограмма «НТ» в цветах шапки сайта, рассчитанная на вкладку размером 16 пикселей. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <title>Нео-Терм</title>
+  <rect width="16" height="16" rx="3.5" fill="#af2750"/>
+  <path fill="#fff" d="M2 4h2v3h2V4h2v8H6V9H4v3H2zM9 4h5v2h-1.5v6h-2V6H9z"/>
+</svg>
