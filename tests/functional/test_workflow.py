@@ -27,6 +27,17 @@ def test_claim_is_not_overwritten(team, vacancy):
 
 def test_vacancy_uses_profile_snapshot(team, vacancy):
     """Правка справочника не меняет уже созданный профиль вакансии."""
+    svc = container.recruitment_service()
+    position = Position.objects.get(pk=vacancy["position_id"])
+    card = svc.vacancy(team.hr.actor, vacancy["id"])
+    for field in ("soft_skills", "skills", "questions"):
+        assert card["profile"][field] == position.profile[field]
+    assert card["questions"][0]["text"] == position.profile["questions"][0]["text"]
+    svc.update_vacancy(
+        team.hr.actor, vacancy["id"], {"profile": {"soft_skills": ["Только для вакансии"]}}
+    )
+    position.refresh_from_db()
+    assert position.profile["soft_skills"] == ["Работа в команде"]
     Position.objects.filter(pk=vacancy["position_id"]).update(
         profile={"duties": "Новые обязанности"}
     )
@@ -184,11 +195,25 @@ def test_offer_sign_is_atomic_and_idempotent(team, approved_candidate, monkeypat
     job_service.execute(str(email_job.id))
     assert len(sent) == 1
     assert Offer.objects.get(candidate_id=candidate["id"]).status == "sent"
+    container.recruitment_service().update_vacancy(
+        team.hr.actor,
+        candidate["vacancy_id"],
+        {"it_template": {"software": ["Тестовый редактор"], "hardware": ["Монитор"]}},
+    )
     first = workflow.sign_offer(team.hr.actor, candidate["id"])
     second = workflow.sign_offer(team.hr.actor, candidate["id"])
     assert first["id"] == second["id"]
     assert first["probation_end"] == "2027-03-31"
     assert NewHire.objects.count() == ITRequest.objects.count() == 1
+    request = ITRequest.objects.get()
+    assert (
+        request.status == "draft"
+        and request.data["software"] == ["Тестовый редактор"]
+        and request.data["start_date"] == first["start_date"]
+    )
+    workflow.it_action(team.hr.actor, candidate["id"], "send", request.data)
+    workflow.it_action(team.it.actor, candidate["id"], "complete", {})
+    assert ChecklistItem.objects.get(hire_id=first["id"], key="it").completed_at
     assert ChecklistItem.objects.count() == 9
     assert Candidate.objects.get(pk=candidate["id"]).status == "start"
     # Заявка на два сотрудника не закрывается после одного подписания.

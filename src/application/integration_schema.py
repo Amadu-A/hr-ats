@@ -66,6 +66,8 @@ class KonturConfig(IntegrationConfig):
 class OneCConfig(IntegrationConfig):
     """Credentials 1С; подтверждение кадрового контракта не задаётся пользовательской формой."""
 
+    directory_url: str = ""
+    directory_interval_hours: int = Field(default=0, ge=0, le=720)
     base_url: str = ""
     username: str = ""
     password: SecretStr = SecretStr("")
@@ -112,7 +114,7 @@ TITLES = {
     "docling": "Docling",
     "hh": "HeadHunter",
     "kontur": "Контур.Фокус",
-    "onec": "1С: кадровые события",
+    "onec": "1С · справочники и кадровые события",
     "google_calendar": "Google Calendar",
     "yandex_calendar": "Яндекс Календарь",
     "vlm": "Shared VLM",
@@ -152,7 +154,9 @@ FIELD_LABELS = {
     "redirect_uri": "OAuth callback URL",
     "employer_id": "ID работодателя",
     "user_agent": "User-Agent",
-    "base_url": "Базовый URL",
+    "base_url": "URL кадровых событий",
+    "directory_url": "URL полного снимка справочников",
+    "directory_interval_hours": "Интервал обновления, часов (0 — вручную)",
     "calendar_id": "Календарь",
     "app_password": "Пароль приложения",
 }

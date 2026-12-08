@@ -54,17 +54,24 @@ def completeness(questionnaire: dict) -> int:
     )
 
 
-def validate_route(steps: list[dict], *, final_director: bool = True) -> list[dict]:
+def validate_route(
+    steps: list[dict], *, final_director: bool = True, template: bool = False
+) -> list[dict]:
     """Проверяет непустой маршрут с конкретными исполнителями и обязательным финалом ГД."""
     if not steps or len(steps) > 30:
         raise BusinessError("route_empty", "Укажите от 1 до 30 шагов маршрута.")
     for step in steps:
-        if not step.get("assignee_id") or not str(step.get("title", "")).strip():
-            raise BusinessError("route_assignee", "У каждого шага нужны название и ответственный.")
+        if (not template and not step.get("assignee_id")) or not str(step.get("title", "")).strip():
+            raise BusinessError(
+                "route_assignee",
+                "Для запуска каждого шага укажите действие и назначьте активного пользователя.",
+            )
         if step.get("kind", "approval") not in ("interview", "approval", "preapproval"):
             raise BusinessError("route_kind", "Неизвестный тип шага.")
     if final_director and (
-        steps[-1].get("role") != "director" or not steps[-1].get("required", True)
+        steps[-1].get("role") != "director"
+        or steps[-1].get("kind", "approval") != "approval"
+        or not steps[-1].get("required", True)
     ):
         raise BusinessError(
             "director_required", "Последний обязательный шаг — утверждение генеральным директором."
@@ -82,7 +89,7 @@ def approval_blockers(
     if not any(item["kind"] == "hr" and item["status"] == "completed" for item in interviews):
         blockers.append("Не завершено HR-собеседование")
     required = {
-        str(step["assignee_id"])
+        str(step.get("assignee_id") or "")
         for step in route
         if step.get("kind") == "interview" and step.get("required", True)
     }

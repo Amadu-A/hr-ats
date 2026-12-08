@@ -61,13 +61,18 @@ class CommandRouter:
                     for row in zip(*columns, strict=True)
                 ]
             }
+            for i, step in enumerate(values["route"]):
+                for key in ("employee_id", "role_name"):
+                    column = data.getlist("route_" + key)
+                    if i < len(column) and column[i]:
+                        step[key] = column[i]
             return values
         directory = self.directory_factory()
         form = None
         if mode == "vacancy":
             form = forms.VacancyForm(data, choices=directory.choices(actor))
         elif mode == "candidate":
-            form = forms.CandidateForm(data)
+            form = forms.CandidateForm(data, salary_allowed=actor.allows("view_salary"))
         elif mode == "questionnaire":
             form = forms.QuestionnaireForm(data, salary_allowed=actor.allows("view_salary"))
         elif mode == "profile":
@@ -99,8 +104,21 @@ class CommandRouter:
                     ),
                 )
             values = json_values(form.command() if hasattr(form, "command") else form.cleaned_data)
+            if mode == "candidate":
+                values.update({k: data[k] for k in ("submission_id", "draft_id") if data.get(k)})
+                if values.get("desired_income") in (None, ""):
+                    values.pop("desired_income", None)
             if mode in ("profile", "questionnaire"):
                 values = {mode if mode == "profile" else "questionnaire": values}
+            if mode == "profile":
+                if not data.get("work_mode"):
+                    values["profile"].pop("work_mode", None)
+                if "it_template_id" in data:
+                    values["profile"]["it_template_id"] = data.get("it_template_id") or None
+                if data.get("employment_type"):
+                    values["employment_type"] = data["employment_type"]
+                if data.get("customer_employee_id"):
+                    values["customer_employee_id"] = data["customer_employee_id"]
             if mode == "directory":
                 if data["directory_kind"] == "routes":
                     route_data = data.copy()
@@ -148,6 +166,8 @@ class CommandRouter:
             }
         if mode == "question" and data.get("question_id"):
             values["question_id"] = data["question_id"]
+            if data.get("review") in ("accept", "reject"):
+                values.update(confirmed=True, active=data["review"] == "accept")
         if mode == "screening_flags":
             values = {
                 "stop_factors": [
@@ -169,7 +189,7 @@ class CommandRouter:
         if mode == "it_template":
             values = {
                 "it_template": {
-                    key: data.get(key, "")
+                    key: [v.strip() for v in data.getlist(key) if v.strip()]
                     for key in (
                         "software",
                         "hardware",
@@ -188,7 +208,10 @@ class CommandRouter:
             values = {
                 "action": data.get("action", "save"),
                 "data": {
-                    key: data.get(key, "")
+                    key: data.get(key, "").splitlines()
+                    if key
+                    in ("software", "hardware", "access", "network", "email", "domain", "sim")
+                    else data[key]
                     for key in (
                         "software",
                         "hardware",
@@ -202,6 +225,7 @@ class CommandRouter:
                         "extra",
                         "comment",
                     )
+                    if key in data
                 },
             }
         return values
@@ -220,6 +244,13 @@ class CommandRouter:
                 return service.update_vacancy(actor, pk, data)
             if action == "candidate":
                 return service.create_candidate(actor, pk, data)
+            if action in ("discard-resume", "remove-test-file"):
+                return service.discard_document(
+                    actor,
+                    pk,
+                    data["document_id"],
+                    "resume" if action == "discard-resume" else "test_task",
+                )
             if action == "question":
                 return service.save_question(actor, pk, data, data.get("question_id"))
         elif area == "candidate":

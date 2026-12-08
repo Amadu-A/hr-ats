@@ -1,5 +1,7 @@
 <!-- templates/components/route.html -->
 <!-- Доступный редактор строк маршрута; JS переставляет DOM, правила проверяет application. -->
+<datalist id="route-actions"><option>Собеседование</option><option>Предсогласование</option><option>Согласование</option><option>Утверждение оффера</option></datalist>
+<datalist id="route-roles">{% for position in positions %}<option>{{ position.name }}</option>{% endfor %}</datalist>
 <div data-route-editor>
   <div data-route-rows>
     {% for step in vacancy.route %}{% include "components/route_row.html" %}{% empty %}{% include "components/route_row.html" %}{% endfor %}

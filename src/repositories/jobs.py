@@ -111,6 +111,13 @@ class DjangoJobRepository:
             query = query.filter(actor_id=actor.id)
         return [dto(row, JOB_FIELDS) for row in query.order_by("-created_at")[:50]]
 
+    def document_jobs(self, document_ids):
+        """Возвращает состояния только для заранее авторизованных материалов."""
+        return {
+            str(row.payload["document_id"]): dto(row, JOB_FIELDS)
+            for row in m.Job.objects.filter(key__in=["document:" + str(i) for i in document_ids])
+        }
+
     def document(self, pk: str) -> dict:
         """Читает внутренние метаданные для авторизующего application use-case."""
         return dto(get_record(m.Document, pk), RELATED["document"][1])
@@ -156,7 +163,7 @@ class DjangoJobRepository:
         """Разрешает автору отмену или повтор failed задач, кроме неопределённой SMTP-отправки."""
         with transaction.atomic():
             row = get_record(m.Job, pk, lock=True)
-            if row.actor_id != actor.id and not actor.admin:
+            if str(row.actor_id) != actor.id and not actor.admin:
                 raise BusinessError("forbidden", "Задание другого пользователя недоступно.", 403)
             if action == "cancel" and row.kind != "email" and row.status in ("queued", "running"):
                 row.status = "cancelled"

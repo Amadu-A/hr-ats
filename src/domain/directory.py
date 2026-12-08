@@ -5,6 +5,7 @@ from domain.common import BusinessError
 from domain.recruitment import money, validate_route
 
 DIRECTORY_LABELS = {
+    "reasons": "Причины",
     "units": "Подразделения",
     "positions": "Должности и профили",
     "employees": "Сотрудники",
@@ -33,9 +34,9 @@ def validate_template(kind: str, values: dict) -> None:
             "directory_data", "Значения справочника должны быть структурированными."
         )
     if kind == "routes":
-        validate_route(data.get("route", []))
+        validate_route(data.get("route", []), template=True)
     if kind == "positions" and values.get("route"):
-        validate_route(values["route"])
+        validate_route(values["route"], template=True)
     if kind in ("salary", "shift_rates"):
         for key, value in data.items():
             if key in (

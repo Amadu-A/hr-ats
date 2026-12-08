@@ -11,6 +11,7 @@ from core.timing import timed
 from domain.common import Actor, BusinessError
 from domain.directory import DIRECTORY_LABELS, validate_template
 from domain.recruitment import validate_route
+from domain.vacancy import PAY_FIELDS, vacancy_changes
 
 
 def fingerprint(values: dict) -> str:
@@ -32,12 +33,52 @@ class DirectoryService:
         actor.require("manage_directory")
         if kind in ("salary", "shift_rates"):
             actor.require("view_salary")
-        return self.repository.list(kind)
+        if kind == "routes":
+            return [
+                {
+                    **r,
+                    "kind": "routes",
+                    "data": {"route": r["route"]},
+                    "version": r["route_version"],
+                }
+                for r in self.list(actor, "positions")
+            ]
+        rows = self.repository.list(kind)
+        if kind == "units":
+            lookup = {r["id"]: r for r in rows}
+            for row in rows:
+                names, seen, node = [], set(), row
+                while node and node["id"] not in seen:
+                    seen.add(node["id"])
+                    names.append(node["name"])
+                    node = lookup.get(node["parent_id"])
+                row["path"] = " / ".join(reversed(names))
+                row["parent_path"] = " / ".join(reversed(names[1:]))
+        if kind == "positions" and not actor.allows("view_salary"):
+            for row in rows:
+                row["profile"] = {k: v for k, v in row["profile"].items() if k not in PAY_FIELDS}
+        return rows
 
     def choices(self, actor: Actor) -> dict:
         """Список для формы вакансии, доступный только уполномоченному создателю."""
         actor.require("request_vacancy")
         result = {kind: self.repository.list(kind) for kind in ("units", "positions", "employees")}
+        for kind, rows in result.items():
+            authoritative = any(r["external_key"].startswith("onec:") for r in rows)
+            result[kind] = [
+                r
+                for r in rows
+                if r["active"] and not (authoritative and r["external_key"].startswith("org:"))
+            ]
+        result["preliminary"] = any(r["external_key"].startswith("org:") for r in result["units"])
+        names = {r["id"]: r for r in result["units"]}
+        for row in result["units"]:
+            path, seen, current = [], set(), row
+            while current and current["id"] not in seen:
+                path.append(current["name"])
+                seen.add(current["id"])
+                current = names.get(current["parent_id"])
+            row["path"] = " / ".join(reversed(path))
         result["employees"] = [
             {key: item[key] for key in ("id", "full_name", "unit_id", "position_id")}
             for item in result["employees"]
@@ -71,15 +112,32 @@ class DirectoryService:
         ):
             raise BusinessError("forbidden", "Нет доступа к списку ответственных.", 403)
         return [
-            {key: user[key] for key in ("id", "name", "permissions", "admin")}
+            {key: user[key] for key in ("id", "name", "permissions", "admin", "employee_id")}
             for user in self.repository.users()
         ]
 
-    def validate_assignees(self, route: list[dict]) -> None:
+    def resolve_route(self, route):
+        """Разрешает только явную связь сотрудника с активной учётной записью."""
+        if not any(s.get("employee_id") and not s.get("assignee_id") for s in route):
+            return route
+        linked = {r["employee_id"]: r["id"] for r in self.repository.users() if r["employee_id"]}
+        return [
+            {
+                **step,
+                "assignee_id": step.get("assignee_id") or linked.get(step.get("employee_id")) or "",
+            }
+            for step in route
+        ]
+
+    def validate_assignees(self, route: list[dict], *, template=False) -> None:
         """Проверяет активность и полномочия каждого указанного исполнителя."""
         users = {user["id"]: user for user in self.repository.users()}
         for step in route:
-            user = users.get(str(step["assignee_id"]))
+            if template and not step.get("assignee_id"):
+                if step.get("employee_id"):
+                    self.repository.get("employees", step["employee_id"])
+                continue
+            user = users.get(str(step.get("assignee_id")))
             permission = (
                 step["role"]
                 if step.get("role") in ("director", "economist", "executive")
@@ -97,6 +155,18 @@ class DirectoryService:
     def save(self, actor: Actor, kind: str, values: dict, pk: str | None = None) -> dict:
         """Проверяет справочник и сохраняет его без ретроактивного изменения вакансий."""
         actor.require("manage_directory")
+        if kind == "routes":
+            position_id = values.get("position_id") or pk
+            if not position_id:
+                raise BusinessError(
+                    "route_position", "Выберите должность, которой принадлежит маршрут."
+                )
+            return self.save(
+                actor,
+                "positions",
+                {"route": values.get("data", values).get("route", [])},
+                position_id,
+            )
         validate_template(kind, values)
         allowed = {
             "units": {"name", "parent_id", "manager_id", "external_key"},
@@ -104,6 +174,8 @@ class DirectoryService:
             "employees": {"full_name", "unit_id", "position_id", "email", "phone", "external_key"},
         }.get(kind, {"name", "data", "active"})
         data = {key: value for key, value in values.items() if key in allowed}
+        if str(data.get("external_key", "")).startswith("onec:"):
+            raise BusinessError("onec_owned", "Внешние ключи 1С назначаются при синхронизации.")
         if kind in ("units", "positions", "employees") and not pk:
             data.setdefault("external_key", f"manual:{uuid4()}")
         with self.uow.transaction():
@@ -121,8 +193,8 @@ class DirectoryService:
                     "units", data.get("unit_id") or self.repository.get(kind, pk)["unit_id"]
                 )
                 if data.get("route"):
-                    validate_route(data["route"])
-                    self.validate_assignees(data["route"])
+                    validate_route(data["route"], template=True)
+                    self.validate_assignees(data["route"], template=True)
             if kind == "employees" and data.get("position_id"):
                 position = self.repository.get("positions", data["position_id"])
                 unit_id = data.get("unit_id") or self.repository.get(kind, pk)["unit_id"]
@@ -133,12 +205,61 @@ class DirectoryService:
                     )
             if kind in ("salary", "shift_rates"):
                 actor.require("view_salary")
-            if kind == "routes":
-                self.validate_assignees(data.get("data", {}).get("route", []))
+            if pk and kind in ("employees", "positions", "units"):
+                original = self.repository.get(kind, pk)
+                if original["external_key"].startswith("onec:") and any(
+                    original.get(k) != v
+                    for k, v in data.items()
+                    if k not in {"profile", "route", "employment_type"}
+                ):
+                    raise BusinessError("onec_owned", "Эти кадровые поля обновляются из 1С.")
+            previous = self.repository.get(kind, pk, lock=True) if pk else {}
+            if (
+                pk
+                and kind == "positions"
+                and "route" in data
+                and data["route"] != previous["route"]
+            ):
+                data["route_version"] = previous["route_version"] + 1
+            if kind == "positions" and "profile" in data:
+                if not actor.allows("view_salary") and PAY_FIELDS.intersection(data["profile"]):
+                    raise BusinessError("salary_forbidden", "Нет доступа к условиям оплаты.", 403)
+                data["profile"] = {**previous.get("profile", {}), **data["profile"]}
+            changes = {
+                k: {"old": previous.get(k), "new": v}
+                for k, v in data.items()
+                if k in {"name", "parent_id", "manager_id", "unit_id", "position_id", "active"}
+                and previous.get(k) != v
+            }
+            if kind == "positions" and pk:
+                changes.update(
+                    vacancy_changes(
+                        previous, {k: v for k, v in data.items() if k in ("route", "profile")}
+                    )
+                )
+            if pk and all(previous.get(k) == v for k, v in data.items()):
+                return (
+                    previous
+                    if actor.allows("view_salary") or kind != "positions"
+                    else {
+                        **previous,
+                        "profile": {
+                            k: v for k, v in previous["profile"].items() if k not in PAY_FIELDS
+                        },
+                    }
+                )
             result = self.repository.save(kind, data, pk)
             self.audit.record(
-                actor.id, "directory_save", result["id"], description="Изменён справочник: " + kind
+                actor.id,
+                "directory_save",
+                result["id"],
+                description="Изменён справочник: " + kind,
+                changes=changes,
             )
+            if kind == "positions" and not actor.allows("view_salary"):
+                result["profile"] = {
+                    k: v for k, v in result["profile"].items() if k not in PAY_FIELDS
+                }
         return result
 
     @timed("organization_import")
@@ -214,6 +335,10 @@ class DirectoryService:
                     raise BusinessError(
                         "import_key",
                         f"Строка {index}: нужен текстовый внешний ключ до 250 символов.",
+                    )
+                if values["external_key"].startswith("onec:"):
+                    raise BusinessError(
+                        "onec_owned", "Записи 1С обновляются через кадровый снимок."
                     )
                 if values.get("manager_key"):
                     managers.append((values["external_key"], values.pop("manager_key")))

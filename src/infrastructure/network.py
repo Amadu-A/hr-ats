@@ -57,6 +57,8 @@ class NetworkPolicy:
                     "callback_forbidden",
                     "OAuth callback должен принадлежать утверждённому адресу приложения.",
                 )
+        if slug == "onec" and values.get("directory_url"):
+            self.validate(slug, {"base_url": values["directory_url"]})
         if slug in ("kontur", "onec") and values.get("base_url"):
             url = urlsplit(values["base_url"])
             allowed = (
@@ -78,6 +80,27 @@ class NetworkPolicy:
                 int(port) for port in self.config.onec_allowed_ports.split(",")
             }:
                 raise BusinessError("port_forbidden", "Порт отсутствует в операторском allowlist.")
+
+    def check_onec_network(self, url: str) -> None:
+        """Перед чтением справочников проверяет адреса разрешённого кадрового узла."""
+        self.validate("onec", {"base_url": url})
+        target = urlsplit(url)
+        networks = [
+            ipaddress.ip_network(s.strip(), strict=False)
+            for s in self.config.onec_allowed_networks.split(",")
+            if s.strip()
+        ]
+        try:
+            addresses = socket.getaddrinfo(target.hostname, target.port, type=socket.SOCK_STREAM)
+        except OSError:
+            raise BusinessError(
+                "onec_dns", "Не удалось разрешить адрес кадрового узла.", 503
+            ) from None
+        if not addresses or any(
+            not any(ipaddress.ip_address(a[4][0]) in network for network in networks)
+            for a in addresses
+        ):
+            raise BusinessError("onec_network", "Адрес 1С вне утверждённых сетей.")
 
     def assert_public_host(self, host: str) -> None:
         """Проверяет DNS публичного внешнего API перед передачей credentials."""

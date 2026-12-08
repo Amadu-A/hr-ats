@@ -1,0 +1,5 @@
+{% load ats %}
+<!-- templates/components/document_job.html -->
+{% if job %}<p role="status" data-job-id="{{ job.id }}" data-job-status="{{ job.status }}">
+<span data-job-state>{{ job.status|label }}</span> <span data-job-error>{{ job.error_code }}</span>
+</p>{% if job.status == 'failed' %}<form action="/actions/job/{{ job.id }}/retry/" method="post">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="button button--outline">Повторить обработку</button></form>{% endif %}{% endif %}

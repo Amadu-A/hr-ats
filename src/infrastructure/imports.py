@@ -21,6 +21,29 @@ def stable_key(kind: str, value: str) -> str:
     return "org:" + kind + ":" + hashlib.sha256(value.encode()).hexdigest()[:32]
 
 
+PROFILE_COLUMNS = {
+    "Обязанности": "duties",
+    "Требования": "requirements",
+    "Приветствуется": "welcome",
+    "Условия": "terms",
+    "График": "schedule",
+    "Место работы": "location",
+}
+
+
+def profile_template() -> bytes:
+    """Возвращает обычную таблицу профиля для заполнения HR."""
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Профиль"
+    sheet.append(list(PROFILE_COLUMNS))
+    for cell in sheet[1]:
+        sheet.column_dimensions[cell.column_letter].width = 36
+    stream = BytesIO()
+    book.save(stream)
+    return stream.getvalue()
+
+
 def read_workbook(content: bytes) -> list[dict]:
     """Читает нормализованный шаблон kind/external_key/values, не исполняя формулы Excel."""
     try:
@@ -32,6 +55,26 @@ def read_workbook(content: bytes) -> list[dict]:
         workbook = load_workbook(BytesIO(content), read_only=True, data_only=False)
         sheet = workbook.active
         rows = list(sheet.iter_rows(values_only=True))
+        if rows and rows[0][0] in PROFILE_COLUMNS:
+            header = rows[0]
+            values = [row for row in rows[1:] if any(row)]
+            if (
+                len(values) != 1
+                or any(k not in PROFILE_COLUMNS for k in header)
+                or len(set(header)) != len(header)
+            ):
+                raise BusinessError(
+                    "excel_profile", "Заполните одну строку под заголовками шаблона профиля."
+                )
+            if any(str(v).startswith("=") for v in values[0] if v is not None):
+                raise BusinessError("excel_formula", "Введите текст профиля без формул.")
+            profile = {
+                PROFILE_COLUMNS[k]: str(v)
+                for k, v in zip(header, values[0], strict=True)
+                if v is not None
+            }
+            workbook.close()
+            return [{"kind": "positions", "values": {"profile": profile}}]
         if not rows or tuple(rows[0][:3]) != ("kind", "external_key", "values_json"):
             raise ValueError
         result = []
@@ -57,7 +100,7 @@ def read_workbook(content: bytes) -> list[dict]:
         raise
     except Exception:
         raise BusinessError(
-            "excel_format", "Некорректный Excel. Скачайте шаблон и проверьте JSON значений."
+            "excel_format", "Некорректный Excel. Проверьте заголовки и заполните скачанный шаблон."
         ) from None
 
 

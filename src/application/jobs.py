@@ -38,6 +38,7 @@ class JobService:
         audit,
         config,
         clock,
+        organization=None,
     ):
         """Получает все реализации в composition root; не создаёт клиентов внутри операций."""
         self.jobs, self.processing, self.recruitment, self.workflow = (
@@ -60,7 +61,7 @@ class JobService:
             uow,
             audit,
         )
-        self.config, self.clock = config, clock
+        self.config, self.clock, self.organization = config, clock, organization
 
     @timed("job_execute")
     def execute(self, job_id: str) -> None:
@@ -75,6 +76,7 @@ class JobService:
         if not job:
             return
         handlers = {
+            "onec_directory": self._sync_directory,
             "extract": self._extract,
             "asr": self._asr,
             "email": self._email,
@@ -108,6 +110,14 @@ class JobService:
             # Исключение адаптера может содержать credentials; технический код безопаснее raw traceback.
             self.jobs.finish(job_id, "failed", error_code="adapter_error")
 
+    def _sync_directory(self, job):
+        """Повторный запуск допускается только для ранее принятого полного источника."""
+        config, _ = self.integrations.runtime("onec")
+        if not config.get("directory_interval_hours"):
+            return {"disabled": True}
+        report = self.organization.run(Actor("", admin=True), automatic=True)
+        return {"counts": report["counts"]}
+
     def token(self, slug: str) -> tuple[dict, dict]:
         """Обновляет OAuth токены под row lock, сохраняя стабильный refresh token."""
         with self.uow.transaction():
@@ -133,6 +143,9 @@ class JobService:
         purpose = "screening" if document["kind"] == "screening" else "resume"
         result = self.documents.extract(text, purpose)
         with self.uow.transaction():
+            document = self.recruitment.private_document(document["id"], lock=True)
+            if not document["active"]:
+                raise BusinessError("document_inactive", "Черновик отменён.")
             values = {}
             if document["candidate_id"]:
                 candidate = self.processing.candidate(document["candidate_id"], lock=True)
@@ -167,12 +180,23 @@ class JobService:
         document = self.jobs.document(job["payload"]["document_id"])
         if not document["active"] or not document["processing_basis"]:
             raise BusinessError("recording_basis", "Запись не разрешена к обработке.")
+        if "questions_proposed" in document["extracted"]:
+            return {
+                "questions_proposed": document["extracted"]["questions_proposed"],
+                "document_id": document["id"],
+            }
         text = self.asr.transcribe(document)
         proposed = self.documents.extract(text, "questions")
         with self.uow.transaction():
+            self.recruitment.vacancy(Actor("", admin=True), document["vacancy_id"], lock=True)
             current = self.jobs.document(document["id"])
             if not current["active"]:
                 raise BusinessError("document_inactive", "Запись удалена.")
+            if "questions_proposed" in current["extracted"]:
+                return {
+                    "questions_proposed": current["extracted"]["questions_proposed"],
+                    "document_id": document["id"],
+                }
             known = {
                 " ".join(item["text"].lower().split())
                 for item in self.recruitment.questions(document["vacancy_id"])
@@ -187,13 +211,19 @@ class JobService:
                             "vacancy_id": document["vacancy_id"],
                             "text": item["text"],
                             "confirmed": False,
+                            "active": False,
                             "source_document_id": document["id"],
                         },
                     )
                     known.add(normalized)
                     created += 1
             self.processing.update_extraction(
-                document["id"], {"transcript": text, "questions": proposed["questions"]}
+                document["id"],
+                {
+                    "transcript": text,
+                    "questions": proposed["questions"],
+                    "questions_proposed": created,
+                },
             )
         return {"questions_proposed": created, "document_id": document["id"]}
 
@@ -497,6 +527,7 @@ class JobService:
                         {
                             "vacancy_id": vacancy_id,
                             "external_response_id": external_id,
+                            "source": "hh.ru",
                             "full_name": name,
                             "email": email,
                             "phone": phone,
@@ -649,6 +680,16 @@ class JobService:
     def schedule(self) -> dict:
         """Планирует ограниченные опросы, напоминания и пятничный ФРД с устойчивыми ключами."""
         now, created = self.clock(), 0
+        for pk in self.recruitment.expired_drafts(now - timedelta(days=7)):
+            with self.uow.transaction():
+                draft = self.recruitment.private_document(pk, lock=True)
+                if draft["active"] and not draft["candidate_id"]:
+                    self.recruitment.save_related(
+                        "document",
+                        {"active": False, "extracted": {}, "original_name": "Истёкший черновик"},
+                        str(pk),
+                    )
+                    self.jobs.enqueue("delete_file", {"path": draft["path"]}, "discard:" + str(pk))
         for hire in self.processing.active_hires():
             local_now = now.astimezone(ZoneInfo(self.config.default_timezone))
             if local_now.weekday() == 4 and local_now.hour >= 10 and hire["manager_id"]:
@@ -663,6 +704,15 @@ class JobService:
                         }
                     )
                     created += 1
+        onec = self.integrations.repository.get("onec")
+        interval = onec["config"].get("directory_interval_hours", 0)
+        if (
+            onec["config"].get("enabled")
+            and interval
+            and onec.get("directory_state", {}).get("last_success")
+        ):
+            cycle = int(now.timestamp()) // (3600 * interval)
+            self.jobs.enqueue("onec_directory", {"slug": "onec"}, f"onec-directory:{cycle}")
         config, _ = self.integrations.runtime("hh")
         if config.get("enabled"):
             cycle = int(now.timestamp()) // self.config.hh_poll_interval_seconds

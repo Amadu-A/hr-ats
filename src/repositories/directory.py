@@ -11,7 +11,7 @@ from accounts_app.models import User
 from domain.common import BusinessError
 from domain.directory import DIRECTORY_LABELS
 from persistence_app import models as m
-from repositories.common import dto, get_record
+from repositories.common import dto, get_record, vacancy_scope
 
 DIRECTORY_KINDS = {
     key: value
@@ -19,14 +19,14 @@ DIRECTORY_KINDS = {
     if key not in ("units", "positions", "employees")
 }
 MODEL_FIELDS = {
-    "units": (m.Unit, "id name parent_id external_key manager_id import_hash"),
+    "units": (m.Unit, "id name parent_id external_key manager_id active import_hash"),
     "positions": (
         m.Position,
-        "id name unit_id external_key profile route employment_type import_hash",
+        "id name unit_id external_key profile route route_version employment_type active import_hash",
     ),
     "employees": (
         m.Employee,
-        "id full_name unit_id position_id external_key email phone import_hash",
+        "id full_name unit_id position_id external_key email phone internal_phone full_name_genitive active import_hash",
     ),
 }
 ROLE_PERMISSIONS = {
@@ -64,7 +64,7 @@ class DjangoDirectoryRepository:
         """Выдаёт разрешённый тип справочника с устойчивой сортировкой."""
         if kind in MODEL_FIELDS:
             model, fields = MODEL_FIELDS[kind]
-            return [dto(row, fields) for row in model.objects.order_by("created_at")[:5000]]
+            return [dto(row, fields) for row in model.objects.order_by("created_at")]
         if kind not in DIRECTORY_KINDS:
             raise BusinessError("directory_kind", "Неизвестный справочник.", 404)
         return [
@@ -72,15 +72,48 @@ class DjangoDirectoryRepository:
             for row in m.DirectoryEntry.objects.filter(kind=kind).order_by("name")[:5000]
         ]
 
-    def get(self, kind: str, pk: str) -> dict:
+    def get(self, kind: str, pk: str, lock: bool = False) -> dict:
         """Возвращает запись строго запрошенного типа."""
         if kind in MODEL_FIELDS:
             model, fields = MODEL_FIELDS[kind]
-            return dto(get_record(model, pk), fields)
-        record = get_record(m.DirectoryEntry, pk)
+            return dto(get_record(model, pk, lock=lock), fields)
+        record = get_record(m.DirectoryEntry, pk, lock=lock)
         if record.kind != kind:
             raise BusinessError("not_found", "Элемент справочника не найден.", 404)
         return dto(record, "id kind name data version active external_key")
+
+    def organization_references(self, actor) -> dict:
+        """Перечисляет видимые действующие вакансии и связи пользователей перед переходом на 1С."""
+        links = {}
+        fields = ("unit_id", "position_id", "customer_employee_id")
+        for pk, title, *keys in (
+            vacancy_scope(actor).exclude(status="closed").values_list("pk", "title", *fields)
+        ):
+            for key in filter(None, keys):
+                links.setdefault(str(key), []).append({"label": title, "vacancy_id": str(pk)})
+        for pk, employee_id in User.objects.exclude(employee_id=None).values_list(
+            "pk", "employee_id"
+        ):
+            links.setdefault(str(employee_id), []).append(
+                {"label": "Учётная запись", "user_id": str(pk) if actor.admin else ""}
+            )
+        return links
+
+    def user_for_employee(self, employee_id):
+        """Возвращает только действующую учётную запись явно выбранного сотрудника."""
+        return (
+            User.objects.filter(employee_id=employee_id, employee__active=True, is_active=True)
+            .values_list("id", flat=True)
+            .first()
+        )
+
+    def employee_for_user(self, user_id):
+        """Возвращает активного сотрудника, явно связанного с учётной записью."""
+        return (
+            User.objects.filter(pk=user_id, employee__active=True)
+            .values_list("employee_id", flat=True)
+            .first()
+        )
 
     def users(self) -> list[dict]:
         """Формирует список ответственных и их предметных полномочий."""

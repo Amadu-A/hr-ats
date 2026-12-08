@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from django import forms
 
+from domain.vacancy import SOURCES
+
 QUESTIONNAIRE_LABELS = {
     "full_name": "ФИО",
     "phone": "Телефон",
@@ -60,7 +62,7 @@ class VacancyForm(StyledForm):
         super().__init__(*args, **kwargs)
         choices = choices or {}
         self.fields["unit_id"].choices = [
-            (row["id"], row["name"]) for row in choices.get("units", [])
+            (row["id"], row.get("path", row["name"])) for row in choices.get("units", [])
         ]
         self.fields["position_id"].choices = [("", "Указать новую должность")] + [
             (row["id"], row["name"]) for row in choices.get("positions", [])
@@ -76,6 +78,25 @@ class CandidateForm(StyledForm):
     full_name = forms.CharField(label="ФИО", max_length=250)
     email = forms.EmailField(label="Email", required=False)
     phone = forms.CharField(label="Телефон", max_length=80, required=False)
+
+    source = forms.ChoiceField(
+        label="Источник",
+        required=False,
+        choices=[("", "Выберите источник")] + [(s, s) for s in SOURCES],
+    )
+
+    def __init__(self, *args, salary_allowed=False, **kwargs):
+        """Добавляет денежное поле только допущенным пользователям."""
+        super().__init__(*args, **kwargs)
+        if salary_allowed:
+            self.fields["desired_income"] = forms.DecimalField(
+                label="Ожидания по доходу, ₽",
+                required=False,
+                min_value=0,
+                max_digits=12,
+                decimal_places=2,
+                widget=forms.NumberInput(attrs={"class": "form__input"}),
+            )
 
 
 class QuestionnaireForm(StyledForm):
@@ -122,7 +143,7 @@ class ProfileForm(StyledForm):
             "initial",
             {
                 key: "\n".join(value)
-                if isinstance(value, list) and key != "salary_matrix"
+                if isinstance(value, list) and key in ("soft_skills", "skills")
                 else value
                 for key, value in profile.items()
             },
@@ -162,6 +183,22 @@ class ProfileForm(StyledForm):
                         widget=forms.NumberInput(attrs={"class": "form__input", "step": "0.01"}),
                     )
 
+    def text_fields(self):
+        """Возвращает отдельные поля профиля вне табличной матрицы."""
+        return [self[name] for name in self.fields if not name.startswith("salary_")]
+
+    def salary_rows(self):
+        """Возвращает четыре категории с доступными подписанными полями сумм."""
+        if "salary_1_onsite_probation" not in self.fields:
+            return []
+        return [
+            [
+                self[f"salary_{n}_{k}"]
+                for k in ("onsite_probation", "onsite_after", "remote_probation", "remote_after")
+            ]
+            for n in range(1, 5)
+        ]
+
     def command(self) -> dict:
         """Собирает профиль из проверенных полей, сохраняя денежные суммы строками Decimal."""
         result = {
@@ -180,7 +217,7 @@ class ProfileForm(StyledForm):
             }
             if row:
                 matrix.append({"category": category, **row})
-        if matrix:
+        if "salary_1_onsite_probation" in self.fields:
             result["salary_matrix"] = matrix
         return result
 

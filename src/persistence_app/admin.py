@@ -32,6 +32,15 @@ class EmployeeAdmin(ReadOnlyAdmin):
     list_display = ("full_name", "unit", "position")
 
 
+@admin.register(models.AuditEvent)
+class AuditAdmin(ReadOnlyAdmin):
+    """Показывает полный журнал только штатному администратору, права ролей применяет UI вакансии."""
+
+    def has_view_permission(self, request, obj=None):
+        """Сырой журнал включает изменения условий оплаты и ограничен суперпользователем."""
+        return request.user.is_superuser
+
+
 for model in (
     models.Unit,
     models.Position,
@@ -41,7 +50,6 @@ for model in (
     models.Approval,
     models.Offer,
     models.NewHire,
-    models.AuditEvent,
     models.Job,
     models.PersonnelEvent,
 ):

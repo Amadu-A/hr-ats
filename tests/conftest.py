@@ -11,7 +11,7 @@ from django.utils import timezone
 from accounts_app.models import User
 from core import container
 from domain.common import Actor
-from persistence_app.models import Position, Unit
+from persistence_app.models import Employee, Position, Unit
 from repositories.directory import bootstrap_roles
 
 
@@ -97,6 +97,11 @@ def vacancy(team):
         unit=unit,
         profile={
             "duties": "Тестовые обязанности",
+            "requirements": "Чтение технического задания",
+            "welcome": "Опыт проверки чертежей",
+            "terms": "Обучение под руководством наставника",
+            "soft_skills": ["Работа в команде"],
+            "questions": [{"text": "Какие инструменты вы используете?"}],
             "skills": ["Чтение чертежей"],
             "salary_matrix": [
                 {
@@ -110,6 +115,14 @@ def vacancy(team):
         },
         route=route,
     )
+    for user in (team.customer.user, team.admin.user):
+        user.employee = Employee.objects.create(
+            external_key="test:" + user.username,
+            full_name="Заказчик " + user.username,
+            unit=unit,
+            position=position,
+        )
+        user.save(update_fields=["employee"])
     service = container.recruitment_service()
     result = service.create_vacancy(
         team.customer.actor,

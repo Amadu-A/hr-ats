@@ -1,0 +1,18 @@
+{% load ats %}
+<!-- templates/components/test_editor.html -->
+<section class="card"><h2>Тестовое задание</h2>
+<p>{% if vacancy.test_task.days %}Срок выполнения: {{ vacancy.test_task.days|counted:"день,дня,дней" }}{% else %}Срок не задан{% endif %}</p><p>{{ vacancy.test_task.criteria|default:"Критерии не заданы" }}</p>
+{% if can.recruit and editable %}
+<form class="form" method="post" action="/uploads/{{ vacancy.id }}/test_task/" enctype="multipart/form-data">{% csrf_token %}
+<input type="hidden" name="kind" value="test_task"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+<label class="dropzone">Перетащите файл Word, Excel или PDF<input type="file" name="file" accept=".docx,.xlsx,.pdf" required><small>DOCX, XLSX или PDF до 200 МБ</small></label>
+<button class="button button--outline">Прикрепить файл</button></form>
+<p>Загружено {{ test_files|length }} из 3</p>
+{% for doc in test_files %}<form class="form__actions" action="/actions/vacancy/{{ vacancy.id }}/remove-test-file/" method="post">{% csrf_token %}
+<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="document_id" value="{{ doc.id }}">
+<a href="/documents/{{ doc.id }}/">{{ doc.original_name }}</a><button class="button button--ghost">Снять вложение</button></form>{% empty %}<p>Файлы ещё не прикреплены.</p>{% endfor %}
+<form class="form" method="post" action="/actions/vacancy/{{ vacancy.id }}/update/">{% csrf_token %}<input type="hidden" name="form" value="test">
+<input type="hidden" name="next" value="{{ request.get_full_path }}">{% for doc in test_files %}<input type="hidden" name="document_ids" value="{{ doc.id }}">{% endfor %}
+<label>Срок выполнения, дней<input class="form__input" type="number" min="1" max="365" name="days" value="{{ vacancy.test_task.days|default:7 }}" required></label>
+<label>Критерии оценки<textarea class="form__input" name="criteria" required>{{ vacancy.test_task.criteria }}</textarea></label>
+<button class="button button--primary">Сохранить задание</button></form>{% endif %}</section>

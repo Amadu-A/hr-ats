@@ -43,7 +43,9 @@ def browser_page(live_server, prepared_browser_data, request):
         pytest.skip("Включается Linux-командой bash scripts/test.sh")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
-            channel="chromium", headless=True, args=["--no-sandbox"]
+            channel=os.environ.get("ATS_TEST_BROWSER", "chromium"),
+            headless=True,
+            args=["--no-sandbox"],
         )
         context = browser.new_context(
             viewport={"width": 1440, "height": 1000}, locale="ru-RU", timezone_id="Europe/Moscow"
@@ -81,7 +83,9 @@ def test_board_search_and_real_html_creation(browser_page, team, vacancy):
         page.get_by_role("heading", name="Браузерная синтетическая должность", exact=True)
     ).to_be_visible()
     page.get_by_role("button", name="Взять в подбор", exact=True).click()
-    page.get_by_role("link", name="Кандидаты", exact=True).click()
+    expect(page.get_by_role("link", name="Кандидаты (0)", exact=True)).to_have_attribute(
+        "aria-current", "page"
+    )
     page.get_by_text("＋ Добавить кандидата", exact=True).click()
     page.get_by_label("ФИО").fill("Браузерный Тестовый Кандидат")
     page.get_by_label("Email").fill("browser@example.invalid")

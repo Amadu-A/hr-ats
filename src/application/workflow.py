@@ -69,6 +69,7 @@ class WorkflowService:
                 for item in self.repository.approvals(candidate_id)
             ):
                 raise BusinessError("approval_pending", "Такое согласование уже выполняется.", 409)
+            vacancy["route"] = self.directory.resolve_route(vacancy["route"])
             route, payload = self._prepare(kind, actor, candidate, vacancy, values)
             self.directory.validate_assignees(route)
             result = self.repository.create_approval(candidate_id, kind, route, payload)
@@ -310,7 +311,8 @@ class WorkflowService:
                 "approval_decided",
                 step_id,
                 candidate["vacancy_id"],
-                f"Решение: {decision}. {comment}"[:500],
+                "Принято решение по шагу согласования.",
+                {"status": {"old": step["status"], "new": decision}},
             )
         return self.repository.approval(approval_id)
 
@@ -381,7 +383,8 @@ class WorkflowService:
                 "approval_revoked",
                 step_id,
                 candidate["vacancy_id"],
-                "Отзыв решения: " + comment,
+                "Решение по шагу отозвано.",
+                {"status": {"old": step["status"], "new": "ready"}},
             )
         return self.repository.approval(approval_id)
 
@@ -537,12 +540,17 @@ class WorkflowService:
             "internship_end": internship_end,
             "status": "internship" if internship_end else "preboarding",
             "tasks": tasks,
-            "manager_id": vacancy["customer_id"],
+            "manager_id": self.directory.repository.user_for_employee(
+                vacancy["customer_employee_id"]
+            )
+            if vacancy["customer_employee_id"]
+            else vacancy["customer_id"],
         }
         hire = self.repository.save_hire(candidate["id"], values) if not previous else previous
         if not hire["it_request"]:
             self.repository.it_request(
-                hire["id"], {"data": vacancy["it_template"], "status": "draft"}
+                hire["id"],
+                {"data": {**vacancy["it_template"], "start_date": str(start)}, "status": "draft"},
             )
         defaults = [
             ("it", "IT-заявка выполнена", "before", -1),
@@ -679,7 +687,11 @@ class WorkflowService:
                         )
             elif previous["status"] == "draft" and action in ("save", "send"):
                 result = self.repository.it_request(
-                    hire["id"], {"data": data, "status": "sent" if action == "send" else "draft"}
+                    hire["id"],
+                    {
+                        "data": {**previous["data"], **data},
+                        "status": "sent" if action == "send" else "draft",
+                    },
                 )
             else:
                 raise BusinessError("it_state", "Отправленную заявку нельзя редактировать.", 409)

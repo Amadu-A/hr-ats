@@ -51,7 +51,7 @@ class RecruitmentRepository(Protocol):
         """Возвращает вопросы с выключенными и неподтверждёнными предложениями."""
         ...
 
-    def history(self, vacancy_id: str) -> list[dict]:
+    def history(self, vacancy_id: str, actor: Actor) -> list[dict]:
         """Возвращает неизменяемую историю вакансии."""
         ...
 

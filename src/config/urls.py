@@ -25,6 +25,14 @@ urlpatterns = [
     path("health/live", pages.LivenessView.as_view()),
     path("health/ready", pages.ReadinessView.as_view(provider=container.readiness)),
     path("", pages.ProjectPage.as_view(page="board", **page_dependencies), name="board"),
+    path(
+        "vacancies/profile.xlsx",
+        pages.TemplateDownloadView.as_view(
+            provider=container.profile_template,
+            permission="request_vacancy",
+            filename="vacancy-profile.xlsx",
+        ),
+    ),
     path("vacancies/new/", pages.ProjectPage.as_view(page="new_vacancy", **page_dependencies)),
     path("vacancies/<uuid:pk>/", pages.ProjectPage.as_view(page="vacancy", **page_dependencies)),
     path("candidates/<uuid:pk>/", pages.ProjectPage.as_view(page="candidate", **page_dependencies)),
@@ -62,6 +70,10 @@ urlpatterns = [
         "interviews/<uuid:pk>/event.ics",
         InterviewICSView.as_view(service_factory=container.notification_service),
     ),
+    path(
+        "integrations/onec/directories/",
+        pages.OrganizationSyncView.as_view(service_factory=container.organization_sync),
+    ),
     path("api/v1/me/", api.MeAPI.as_view()),
     path(
         "api/v1/actions/<str:area>/<str:action>/",
@@ -78,6 +90,15 @@ urlpatterns = [
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema")),
 ]
+for upload_kind in ("recording", "test_task", "resume"):
+    urlpatterns.append(
+        path(
+            f"uploads/<uuid:vacancy_id>/{upload_kind}/",
+            pages.UploadView.as_view(
+                service_factory=container.recruitment_service, fixed_kind=upload_kind
+            ),
+        )
+    )
 for page in ("tasks", "hires", "reserve", "integrations", "analytics", "directories"):
     urlpatterns.append(path(page + "/", pages.ProjectPage.as_view(page=page, **page_dependencies)))
 for resource in (

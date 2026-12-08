@@ -16,7 +16,7 @@
       total += count;
     });
     const result = document.querySelector("[data-search-result]");
-    if (result) result.textContent = query ? `Найдено вакансий: ${total}` : "";
+    if (result) result.textContent = query ? `${total} ${{ one: "вакансия", few: "вакансии", many: "вакансий", other: "вакансий" }[new Intl.PluralRules("ru").select(total)]}` : "";
   }
   if (search) {
     search.addEventListener("input", filterCards);

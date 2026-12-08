@@ -2,7 +2,7 @@
 <!-- templates/pages/candidate.html -->
 <!-- Карточка кандидата: анкета, интервью, оценки, решения и оффер с серверными ограничениями. -->
 {% block content %}<a class="page__back" href="/vacancies/{{ candidate.vacancy_id }}/?tab=candidates">← К вакансии «{{ candidate.vacancy.title }}»</a>
-<section class="page__heading"><div><h1>{{ candidate.full_name }}</h1><p class="muted">Кандидат на «{{ candidate.vacancy.title }}» · {{ candidate.created_at|ru_date }}</p></div><span class="badge badge--{{ candidate.status }}">{{ candidate.status|label }}</span></section>
+<section class="page__heading"><div><h1>{{ candidate.full_name }}</h1><p class="muted">Кандидат на «{{ candidate.vacancy.title }}» · {{ candidate.created_at|ru_date }} · Источник: {{ candidate.source|default:"Не указан" }}</p></div><span class="badge badge--{{ candidate.status }}">{{ candidate.status|label }}</span></section>
 <ol class="stepper" aria-label="Этап кандидата">{% for key,title in candidate_states.items %}{% if key != 'rejected' and key != 'reserve' %}<li {% if candidate.status == key %}aria-current="step"{% endif %}>{{ title }}</li>{% endif %}{% endfor %}</ol>
 <nav class="tabs tabs--card" aria-label="Вкладки кандидата">{% for key,title in tabs.items %}<a href="?tab={{ key }}" {% if tab == key %}aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}</nav>
 {% if tab == 'questionnaire' %}{% include "components/candidate_questionnaire.html" %}

@@ -291,7 +291,7 @@ class NotificationService:
     def job(self, actor: Actor, pk: str) -> dict:
         """Автор видит состояние своего задания; чужие поручения скрыты."""
         result = self.jobs.get(pk)
-        if result["actor_id"] != actor.id and not actor.admin:
+        if str(result["actor_id"]) != actor.id and not actor.admin:
             raise BusinessError("forbidden", "Чужое задание недоступно.", 403)
         return result
 

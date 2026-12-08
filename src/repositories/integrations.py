@@ -21,7 +21,9 @@ class DjangoIntegrationRepository:
             raise BusinessError(
                 "integration_missing", "Настройки интеграции ещё не инициализированы.", 409
             )
-        return dto(row, "id slug config ciphertext status last_checked_at error_code")
+        return dto(
+            row, "id slug config ciphertext status last_checked_at error_code directory_state"
+        )
 
     def initialize(self, slug: str, config: dict, ciphertext: str) -> bool:
         """Создаёт только отсутствующую запись, включая намеренно очищенную ранее конфигурацию."""
@@ -39,6 +41,10 @@ class DjangoIntegrationRepository:
             error_code="",
             updated_at=timezone.now(),
         )
+
+    def directory_synced(self, state: dict) -> None:
+        """Сохраняет время последней успешной синхронизации отдельно от кадровых событий."""
+        Integration.objects.filter(slug="onec").update(directory_state=state)
 
     def checked(self, slug: str, status: str, error_code: str = "") -> None:
         """Фиксирует только фактическую проверку сетевого адаптера."""

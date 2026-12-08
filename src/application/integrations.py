@@ -95,6 +95,7 @@ class IntegrationService:
             "authorized": bool(secrets.get("access_token")),
             "operator": self.network_policy.description(slug),
             "jobs": self.jobs.for_integration(actor, slug),
+            "directory_state": row.get("directory_state", {}) if slug == "onec" else {},
         }
 
     def list(self, actor: Actor) -> list[dict]:

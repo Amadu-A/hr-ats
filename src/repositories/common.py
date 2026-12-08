@@ -89,7 +89,13 @@ class DjangoAudit:
     """Append-only события; значения секретов сюда не передаются."""
 
     def record(
-        self, actor_id, operation: str, object_id: str, vacancy_id=None, description=""
+        self,
+        actor_id,
+        operation: str,
+        object_id: str,
+        vacancy_id=None,
+        description="",
+        changes=None,
     ) -> None:
         """Создаёт событие в той же транзакции, что и бизнес-изменение."""
         AuditEvent.objects.create(
@@ -98,4 +104,5 @@ class DjangoAudit:
             object_id=str(object_id),
             vacancy_id=vacancy_id,
             description=description[:500],
+            changes=changes or {},
         )

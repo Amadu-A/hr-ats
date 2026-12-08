@@ -72,6 +72,13 @@ def directory_service() -> DirectoryService:
     )
 
 
+def organization_sync():
+    """Собирает чтение полного снимка через тот же разрешённый HTTP-клиент."""
+    from application.organization import OrganizationSync
+
+    return OrganizationSync(directory_service(), integration_service(), http(), clock)
+
+
 def integration_service() -> IntegrationService:
     """Внедряет отдельные crypto/network ports в управление прикладной конфигурацией."""
     return IntegrationService(
@@ -139,6 +146,7 @@ def job_service() -> JobService:
         DjangoAudit(),
         configuration(),
         clock,
+        organization_sync(),
     )
 
 
@@ -216,6 +224,13 @@ def reader_router():
         notification_service,
         report_service,
     )
+
+
+def profile_template() -> bytes:
+    """Подключает шаблон профиля вакансии для кадровых заказчиков."""
+    from infrastructure.imports import profile_template as build_profile
+
+    return build_profile()
 
 
 def directory_template() -> bytes:

@@ -26,3 +26,11 @@ input[type="checkbox"].form__input { width: 18px; height: 18px; min-height: 0; }
 .button:disabled { opacity: .45; cursor: not-allowed; }
 .route__row { display: grid; grid-template-columns: 2fr 2fr 1.5fr 1.5fr 1.2fr; gap: 12px; margin: 14px 0; }
 .route__row .form__actions { grid-column: 1 / -1; margin: 0; }
+
+.dropzone { display: grid; gap: .6rem; padding: 1rem; border: 1px dashed currentColor; border-radius: .5rem; }
+.matrix caption { text-align: left; font-weight: 700; padding: .75rem 0; }
+.matrix input { min-width: 7rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-hint] { margin: .5rem 0; }
+[data-hint] summary { cursor: pointer; display: inline-block; border: 1px solid currentColor; border-radius: 50%; padding: 0 .4rem; }
+[data-hint][hidden], [data-vacancy-card][hidden] { display: none; }

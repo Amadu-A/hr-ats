@@ -244,7 +244,15 @@ class DjangoWorkflowRepository:
         m.ApprovalStep.objects.filter(approval__candidate_id=candidate_id).update(
             comment="Удалено по запросу"
         )
-        objects = {candidate_id}
+        objects = {
+            candidate_id,
+            *(
+                str(pk)
+                for pk in m.ApprovalStep.objects.filter(
+                    approval__candidate_id=candidate_id
+                ).values_list("id", flat=True)
+            ),
+        }
         for model in (
             m.Interview,
             m.Assignment,
@@ -261,10 +269,12 @@ class DjangoWorkflowRepository:
                 )
             )
         m.AuditEvent.objects.filter(object_id__in=objects).update(
-            description="Содержание удалено по запросу"
+            description="Содержание удалено по запросу", changes={}
         )
         m.Candidate.objects.filter(pk=candidate_id).update(
             full_name="Удалено по запросу",
+            source="",
+            submission_id=None,
             email="",
             phone="",
             questionnaire={},

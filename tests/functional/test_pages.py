@@ -60,7 +60,7 @@ def test_pages_and_tabs_render(team, approved_candidate):
 
 def test_html_creates_real_vacancy_and_question(team):
     """Обычная HTML-форма записывает заявку и редактирует вопрос через тот же use-case API."""
-    from persistence_app.models import Question, Unit, Vacancy
+    from persistence_app.models import Employee, Question, Unit, Vacancy
 
     unit = Unit.objects.create(name="Тестовый отдел HTML", external_key="synthetic-html-unit")
     client = Client()
@@ -71,6 +71,11 @@ def test_html_creates_real_vacancy_and_question(team):
             "form": "vacancy",
             "unit_id": str(unit.id),
             "title": "HTML инженер",
+            "customer_employee_id": str(
+                Employee.objects.create(
+                    external_key="test-html", full_name="Заказчик HTML", unit=unit
+                ).pk
+            ),
             "headcount": 1,
             "employment_type": "office",
         },

@@ -1,0 +1,6 @@
+{% load ats %}
+<!-- templates/components/route_overview.html -->
+{% if vacancy.route %}<dl class="profile__definitions">
+{% for kind,title in route_sections %}<dt>{{ title }}</dt><dd>{% for step in vacancy.route %}{% if step.kind == kind or not step.kind and kind == 'approval' %}<div>{{ step.role_name|default:step.role|label }} · {{ step.title }}{% if not step.assignee_id %} · требуется назначить пользователя{% endif %}</div>{% endif %}{% endfor %}</dd>{% endfor %}
+<dt>Собеседование ГД</dt><dd>{{ director_interview }}</dd><dt>Порядок оффера</dt><dd>Отклонение от матрицы — экономист, затем ГД. В пределах матрицы — ГД.</dd>
+<dt>Стоп-факторы</dt><dd>Выявленные факторы требуют пояснения HR.</dd></dl>{% else %}<p class="notice">Маршрут не настроен</p>{% endif %}

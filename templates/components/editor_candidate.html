@@ -1,0 +1,22 @@
+<!-- templates/components/editor_candidate.html -->
+<details id="candidate-editor" class="card accordion" {% if editor == 'candidate' or draft %}open{% endif %}>
+<summary>＋ Добавить кандидата</summary>
+{% if draft %}
+<h3>Резюме для проверки</h3><a href="/documents/{{ draft.id }}/">{{ draft.name }}</a>
+{% include "components/document_job.html" with job=draft.job %}
+{% if draft.fields %}<p class="badge badge--ai">Предложено ИИ · проверьте поля перед сохранением</p>{% else %}<p>Можно заполнить поля вручную.</p>{% endif %}
+<form method="post" action="/actions/vacancy/{{ vacancy.id }}/discard-resume/">{% csrf_token %}
+<input type="hidden" name="document_id" value="{{ draft.id }}">
+<button class="button button--outline" name="next" value="/vacancies/{{ vacancy.id }}/?tab=candidates">Отменить черновик</button></form>
+{% else %}
+<form class="form" method="post" enctype="multipart/form-data" action="/uploads/{{ vacancy.id }}/resume/">{% csrf_token %}
+<input type="hidden" name="kind" value="resume"><input type="hidden" name="next" value="/vacancies/{{ vacancy.id }}/?tab=candidates&amp;edit=candidate">
+<label class="dropzone">Перетащите резюме PDF / DOCX или выберите файл<input type="file" name="file" accept=".pdf,.docx" required></label>
+<button class="button button--outline">Распознать резюме</button><small>До 200 МБ. Карточка появится после подтверждения HR.</small>
+</form>{% endif %}
+<form class="form form--grid" method="post" action="/actions/vacancy/{{ vacancy.id }}/candidate/">{% csrf_token %}
+<input type="hidden" name="form" value="candidate"><input type="hidden" name="submission_id" value="{{ submission_id }}">
+<input type="hidden" name="next" value="{{ request.get_full_path }}">
+{% if draft %}<input type="hidden" name="draft_id" value="{{ draft.id }}">{% endif %}
+{% for field in candidate_form %}<label>{{ field.label }}{% if field.name in draft.fields %} <span class="badge badge--ai">Предложено ИИ</span>{% endif %}{{ field }}{{ field.errors }}</label>{% endfor %}
+<div class="form__actions"><button class="button button--primary">Добавить</button></div></form></details>

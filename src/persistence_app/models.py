@@ -32,6 +32,7 @@ class Unit(Record):
     manager = models.ForeignKey(
         "Employee", null=True, blank=True, on_delete=models.SET_NULL, related_name="managed_units"
     )
+    active = models.BooleanField(default=True)
     import_hash = models.CharField(max_length=64, blank=True)
 
     def __str__(self) -> str:
@@ -48,7 +49,9 @@ class Position(Record):
     profile = models.JSONField(default=dict, blank=True)
     route = models.JSONField(default=list, blank=True)
     employment_type = models.CharField(max_length=16, default="office")
+    route_version = models.PositiveIntegerField(default=1)
     embedding = models.JSONField(default=list, blank=True)
+    active = models.BooleanField(default=True)
     import_hash = models.CharField(max_length=64, blank=True)
 
     def __str__(self) -> str:
@@ -61,10 +64,13 @@ class Employee(Record):
 
     external_key = models.CharField(max_length=250, unique=True)
     full_name = models.CharField(max_length=250)
+    full_name_genitive = models.CharField(max_length=250, blank=True)
+    internal_phone = models.CharField(max_length=80, blank=True)
     unit = models.ForeignKey(Unit, null=True, blank=True, on_delete=models.PROTECT)
     position = models.ForeignKey(Position, null=True, blank=True, on_delete=models.PROTECT)
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=80, blank=True)
+    active = models.BooleanField(default=True)
     import_hash = models.CharField(max_length=64, blank=True)
 
     def __str__(self) -> str:
@@ -136,6 +142,8 @@ class Candidate(Record):
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=80, blank=True)
     status = models.CharField(max_length=20, default="response", db_index=True)
+    source = models.CharField(max_length=80, blank=True)
+    submission_id = models.UUIDField(null=True, unique=True, editable=False)
     questionnaire = models.JSONField(default=dict)
     ai_suggestions = models.JSONField(default=dict)
     confirmed_fields = models.JSONField(default=list)
@@ -165,6 +173,7 @@ class Document(Record):
     size = models.PositiveBigIntegerField()
     digest = models.CharField(max_length=64)
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    template_attached = models.BooleanField(default=True)
     processing_basis = models.CharField(max_length=500, blank=True)
     extracted = models.JSONField(default=dict)
     active = models.BooleanField(default=True)
@@ -352,6 +361,7 @@ class ReserveEntry(Record):
 class Integration(Record):
     """Типизированная конфигурация и отдельный ciphertext; bootstrap выполняется только один раз."""
 
+    directory_state = models.JSONField(default=dict, blank=True)
     slug = models.CharField(max_length=40, unique=True)
     config = models.JSONField(default=dict)
     ciphertext = models.TextField(blank=True)
@@ -408,5 +418,6 @@ class AuditEvent(Record):
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     vacancy = models.ForeignKey(Vacancy, null=True, on_delete=models.PROTECT)
     object_id = models.CharField(max_length=100, blank=True)
+    changes = models.JSONField(default=dict, blank=True)
     operation = models.CharField(max_length=100)
     description = models.CharField(max_length=500, blank=True)

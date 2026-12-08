@@ -10,7 +10,7 @@ from persistence_app import models as m
 from repositories.common import assert_scope, candidate_scope, dto, get_record, vacancy_scope
 
 VACANCY_FIELDS = "id title unit_id position_id customer_id customer_employee_id hr_id status employment_type headcount comment profile route route_version test_task it_template hh_vacancy_id created_at closed_at"
-CANDIDATE_FIELDS = "id vacancy_id full_name email phone status questionnaire ai_suggestions confirmed_fields stop_factors stop_explanation screening_required screening screening_confirmed screening_checked_by_id external_response_id shift_budget created_at"
+CANDIDATE_FIELDS = "id vacancy_id full_name email phone source status questionnaire ai_suggestions confirmed_fields stop_factors stop_explanation screening_required screening screening_confirmed screening_checked_by_id external_response_id shift_budget created_at"
 RELATED = {
     "interview": (
         m.Interview,
@@ -19,7 +19,7 @@ RELATED = {
     "opinion": (m.Opinion, "id candidate_id author_id decision comment created_at updated_at"),
     "document": (
         m.Document,
-        "id vacancy_id candidate_id kind original_name path size digest uploaded_by_id processing_basis extracted active created_at",
+        "id vacancy_id candidate_id kind original_name path size digest uploaded_by_id processing_basis extracted active template_attached created_at",
     ),
     "question": (
         m.Question,
@@ -37,7 +37,8 @@ def vacancy_dto(record) -> dict:
         hr_name=record.hr.get_full_name() or record.hr.username if record.hr else "Не назначен",
         customer_name=record.customer_employee.full_name
         if record.customer_employee
-        else record.customer.get_full_name() or record.customer.username,
+        else "Не указан",
+        author_name=record.customer.get_full_name() or record.customer.username,
     )
     result["candidate_count"] = getattr(record, "candidate_count", 0)
     return result
@@ -59,7 +60,11 @@ class DjangoRecruitmentRepository:
             .select_related("unit", "hr", "customer", "customer_employee")
             .annotate(
                 candidate_count=Count(
-                    "candidates", filter=Q(candidates__deleted_at__isnull=True), distinct=True
+                    "candidates",
+                    filter=Q(candidates__in=candidate_scope(actor))
+                    if any(actor.allows(p) for p in ("recruit", "decide", "interview"))
+                    else Q(candidates__id__isnull=True),
+                    distinct=True,
                 )
             )
         )
@@ -146,6 +151,40 @@ class DjangoRecruitmentRepository:
         record.save()
         return dto(record, fields)
 
+    def candidate_by_submission(self, vacancy_id, submission_id):
+        """Ищет повтор подтверждения только в уже проверенной вакансии."""
+        row = m.Candidate.objects.filter(
+            vacancy_id=vacancy_id, submission_id=submission_id, deleted_at__isnull=True
+        ).first()
+        return dto(row, CANDIDATE_FIELDS) if row else None
+
+    def private_document(self, pk, lock=False):
+        """Читает и при изменении блокирует метаданные приватного оригинала."""
+        return dto(get_record(m.Document, pk, lock=lock), RELATED["document"][1])
+
+    def duplicate_document(self, vacancy_id, kind, digest, owner):
+        """Ищет повтор загрузки среди доступных оригиналов той же вакансии."""
+        query = m.Document.objects.filter(
+            vacancy_id=vacancy_id,
+            candidate_id=None,
+            active=True,
+            kind=kind,
+            digest=digest,
+            template_attached=True,
+        )
+        if kind == "resume":
+            query = query.filter(uploaded_by_id=owner)
+        row = query.first()
+        return dto(row, RELATED["document"][1]) if row else None
+
+    def expired_drafts(self, before):
+        """Выбирает ограниченную порцию только непривязанных временных резюме."""
+        return list(
+            m.Document.objects.filter(
+                kind="resume", active=True, candidate_id=None, created_at__lt=before
+            ).values_list("pk", flat=True)[:100]
+        )
+
     def questions(self, vacancy_id: str) -> list[dict]:
         """Сохраняет выключенные вопросы для истории и интерфейса редактирования."""
         return [
@@ -155,18 +194,31 @@ class DjangoRecruitmentRepository:
             )
         ]
 
-    def history(self, vacancy_id: str) -> list[dict]:
-        """Выдаёт последние 500 событий без возможности изменения."""
+    def history(self, vacancy_id: str, actor: Actor) -> list[dict]:
+        """Отбирает события по доступу к кандидатам до выдачи истории вакансии."""
+        events = m.AuditEvent.objects.filter(vacancy_id=vacancy_id)
+        if not actor.allows("view_all") or not any(
+            actor.allows(p) for p in ("recruit", "decide", "interview")
+        ):
+            visible = (
+                [
+                    str(pk)
+                    for pk in candidate_scope(actor)
+                    .filter(vacancy_id=vacancy_id)
+                    .values_list("id", flat=True)
+                ]
+                if any(actor.allows(p) for p in ("recruit", "decide", "interview"))
+                else []
+            )
+            events = events.filter(Q(object_id=vacancy_id) | Q(object_id__in=visible))
         return [
             dict(
-                dto(item, "id operation description created_at actor_id"),
+                dto(item, "id operation description changes created_at actor_id"),
                 actor_name=item.actor.get_full_name() or item.actor.username
                 if item.actor
                 else "Система",
             )
-            for item in m.AuditEvent.objects.filter(vacancy_id=vacancy_id)
-            .select_related("actor")
-            .order_by("-created_at")[:500]
+            for item in events.select_related("actor").order_by("-created_at")[:500]
         ]
 
     def vacancy_documents(self, vacancy_id: str) -> list[dict]:
@@ -174,6 +226,8 @@ class DjangoRecruitmentRepository:
         return [
             dto(item, RELATED["document"][1])
             for item in m.Document.objects.filter(
-                vacancy_id=vacancy_id, candidate__isnull=True, active=True
-            ).order_by("created_at")
+                vacancy_id=vacancy_id, candidate__isnull=True, active=True, template_attached=True
+            )
+            .exclude(kind="resume")
+            .order_by("created_at")
         ]

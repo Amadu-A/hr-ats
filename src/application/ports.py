@@ -25,6 +25,7 @@ class Audit(Protocol):
         object_id: str,
         vacancy_id: str | None = None,
         description: str = "",
+        changes: dict | None = None,
     ) -> None:
         """Сохраняет только разрешённое описание, без credentials."""
         ...

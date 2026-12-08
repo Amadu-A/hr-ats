@@ -9,6 +9,7 @@
     {% if can.recruit %}<a href="/reserve/" {% if page == 'reserve' %}aria-current="page"{% endif %}>Резерв кадров</a>{% endif %}
     <a href="/analytics/" {% if page == 'analytics' %}aria-current="page"{% endif %}>Аналитика</a>
   </nav>
+  <button class="button button--ghost" type="button" data-toggle-hints aria-pressed="true">ⓘ Подсказки</button>
   <details class="header__account"><summary>{{ user.get_full_name|default:user.username }}</summary><div class="header__menu">
     {% if can.manage_directory %}<a href="/directories/">Справочники</a>{% endif %}
     {% if can.configure %}<a href="/integrations/">Настройки интеграций</a>{% endif %}

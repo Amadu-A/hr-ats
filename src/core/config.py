@@ -3,9 +3,10 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -77,6 +78,21 @@ class Settings(BaseSettings):
     recording_retention_days: int = Field(default=0, ge=0)
     report_font_path: str = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
     log_level: str = "INFO"
+
+    @field_validator(
+        "onec_allowed_hosts",
+        "onec_allowed_ports",
+        "onec_allowed_networks",
+        "integration_allowed_hosts",
+        mode="before",
+    )
+    @classmethod
+    def normalize_allowlist(cls, value):
+        """Принимает ранее сохранённый JSON-список и операторскую форму через запятую."""
+        if isinstance(value, str) and value.strip().startswith("["):
+            value = json.loads(value)
+        parts = value if isinstance(value, list) else str(value).split(",")
+        return ",".join(str(part).strip() for part in parts if str(part).strip())
 
     @model_validator(mode="after")
     def validate_deployment(self) -> Settings:

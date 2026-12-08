@@ -12,6 +12,7 @@ from interface.forms import StyledForm
 
 KINDS = DIRECTORY_LABELS
 EXTRA_FIELDS = {
+    "reasons": [("description", "Пояснение")],
     "offices": [("address", "Адрес"), ("schedule", "График")],
     "soft_skills": [
         ("description", "Описание"),
@@ -136,7 +137,16 @@ class DirectoryForm(StyledForm):
             if key not in ("name", "active")
         }
         if self.kind in ("it_templates", "soft_skills"):
-            for key in ("software", "hardware", "access", "network", "questions"):
+            for key in (
+                "software",
+                "hardware",
+                "access",
+                "network",
+                "email",
+                "domain",
+                "sim",
+                "questions",
+            ):
                 if key in data:
                     data[key] = [line.strip() for line in data[key].splitlines() if line.strip()]
         if self.kind == "checklists":

@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% load ats %}
+<!-- templates/pages/organization_sync.html -->
+{% block content %}<a href="/integrations/#onec">← К настройкам 1С</a>
+<section class="card"><h1>{% if report.applied %}Снимок применён{% else %}Предварительный просмотр{% endif %}</h1>
+{% for kind,count in report.counts.items %}<p>{{ kind|label }} · {{ count }}</p>{% endfor %}
+{% if not report.applied %}<form method="post" class="form">{% csrf_token %}<input type="hidden" name="digest" value="{{ report.digest }}">
+<h2>Новые записи и возможные соответствия</h2>
+{% for row in report.matches %}<label>{{ row.name }} · {{ row.key }}{% if row.options %}<select name="match:{{ row.key }}"><option value="">Создать отдельно</option>{% for opt in row.options %}<option value="{{ opt.id }}">{{ opt.name }} · {{ opt.id }} · ссылок {{ opt.references }}</option>{% endfor %}</select>{% else %} · новая запись{% endif %}</label>{% empty %}<p>Новых записей нет.</p>{% endfor %}
+<details><summary>Прежние записи · {{ report.legacy|length }}</summary>{% for row in report.legacy %}<p>{{ row.name }} · {{ row.id }} · ссылок {{ row.references }}{% for ref in row.links %} · {% if ref.vacancy_id %}<a href="/vacancies/{{ ref.vacancy_id }}/">{{ ref.label }}</a>{% elif ref.user_id %}<a href="{% url 'admin:accounts_app_user_change' ref.user_id %}">{{ ref.label }}</a>{% else %}{{ ref.label }}{% endif %}{% endfor %}</p>{% endfor %}</details>
+<h2>Отсутствуют в полном снимке</h2>{% for row in report.missing %}<p>{{ row.name }} · исключается из новых назначений</p>{% empty %}<p>Нет</p>{% endfor %}
+<button class="button button--primary" name="apply" value="yes">Подтвердить полный снимок и применить</button></form>{% endif %}</section>{% endblock %}

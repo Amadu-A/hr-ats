@@ -14,7 +14,9 @@
       });
       if (position.selectedOptions[0]?.disabled) position.value = "";
       form.querySelector('[name="title"]').required = !position.value;
-      form.querySelector("[data-profile-preview]").textContent = position.selectedOptions[0]?.dataset.profile || "Для новой должности HR заполнит профиль вакансии.";
+      form.querySelectorAll("[data-preview]").forEach(row => {
+        row.textContent = position.selectedOptions[0]?.dataset[row.dataset.preview] || "Не заполнено";
+      });
     }
     unit.addEventListener("change", updatePosition);
     position.addEventListener("change", updatePosition);
@@ -25,6 +27,7 @@
       form.querySelector("[data-customer-position]").textContent = option ? `Должность заказчика: ${option.textContent}` : "Должность не указана";
     });
     updatePosition();
+    form.querySelector("[data-customer-select]").dispatchEvent(new Event("change"));
   }
   document.querySelectorAll("[data-route-editor]").forEach(editor => {
     editor.addEventListener("click", event => {
@@ -61,5 +64,51 @@
     }
     category?.addEventListener("change", fillSalary);
     mode?.addEventListener("change", fillSalary);
+  }
+  document.querySelectorAll("[data-item-group]").forEach(group => {
+    group.addEventListener("click", event => {
+      if (event.target.closest("[data-add-item]")) {
+        const item = group.querySelector("template").content.cloneNode(true);
+        const input = item.querySelector("input");
+        group.insertBefore(item, group.querySelector("template"));
+        input.focus();
+      }
+      event.target.closest("[data-remove-item]")?.parentElement.remove();
+    });
+  });
+  document.querySelectorAll(".dropzone").forEach(zone => {
+    const input = zone.querySelector('input[type="file"]');
+    zone.addEventListener("dragover", event => event.preventDefault());
+    zone.addEventListener("drop", event => {
+      event.preventDefault();
+      if (event.dataTransfer.files.length === 1) {
+        input.files = event.dataTransfer.files;
+        input.dispatchEvent(new Event("change"));
+      }
+    });
+    input.addEventListener("change", () => {
+      const invalid = input.hasAttribute("data-recording") && input.files.length &&
+        !/\.(mp3|wav|m4a|mp4|webm|ogg)$/i.test(input.files[0].name);
+      const message = invalid ? "Для этой формы выберите аудио или видео." : "";
+      input.setCustomValidity(message);
+      const error = zone.querySelector("[data-file-error]");
+      if (error) error.textContent = message;
+    });
+  });
+  const toggle = document.querySelector("[data-toggle-hints]");
+  if (toggle) {
+    function showHints(enabled) {
+      toggle.setAttribute("aria-pressed", String(enabled));
+      toggle.textContent = enabled ? "ⓘ Подсказки вкл" : "ⓘ Подсказки выкл";
+      document.querySelectorAll("[data-hint]").forEach(hint => { hint.hidden = !enabled; });
+    }
+    let enabled = true;
+    try { enabled = localStorage.getItem("ats-hints") !== "off"; } catch { /* Настройка действует до перехода. */ }
+    showHints(enabled);
+    toggle.addEventListener("click", () => {
+      enabled = !enabled;
+      showHints(enabled);
+      try { localStorage.setItem("ats-hints", enabled ? "on" : "off"); } catch { /* Доступ к storage ограничен браузером. */ }
+    });
   }
 })();

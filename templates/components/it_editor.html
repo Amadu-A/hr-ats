@@ -1,0 +1,9 @@
+<!-- templates/components/it_editor.html -->
+<section class="card"><h2>Шаблон заявки в IT</h2>{% if not vacancy.it_template %}<p>Шаблон не настроен.</p>{% endif %}
+<form class="form form--grid" method="post" action="/actions/vacancy/{{ vacancy.id }}/update/">{% csrf_token %}
+<input type="hidden" name="form" value="it_template"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+{% for key,title,items in it_groups %}<fieldset data-item-group><legend>{{ title }}</legend>{% for value in items %}
+<div class="form__actions"><input class="form__input" aria-label="{{ title }}" name="{{ key }}" value="{{ value }}"><button type="button" class="button button--ghost" data-remove-item>Убрать</button></div>{% endfor %}
+<template><div class="form__actions"><input class="form__input" aria-label="{{ title }}" name="{{ key }}"><button type="button" class="button button--ghost" data-remove-item>Убрать</button></div></template>
+<button type="button" class="button button--outline" data-add-item>Добавить · {{ title }}</button></fieldset>{% endfor %}
+<button class="button button--primary">Сохранить шаблон IT-заявки</button></form><a href="/hires/">Заявки новых сотрудников</a></section>

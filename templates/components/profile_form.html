@@ -1,0 +1,6 @@
+<!-- templates/components/profile_form.html -->
+{% for field in profile_form.text_fields %}<label>{{ field.label }}{{ field }}{{ field.errors }}</label>{% endfor %}
+{% if profile_form.salary_rows %}<div class="form__field--wide table__scroll">
+<table class="table matrix"><caption>Зарплатная матрица, ₽</caption>
+<thead><tr><th>Категория</th><th>Офис на ИС</th><th>Офис после ИС</th><th>Удалённо на ИС</th><th>Удалённо после ИС</th></tr></thead>
+<tbody>{% for row in profile_form.salary_rows %}<tr><th scope="row">{{ forloop.counter }}</th>{% for field in row %}<td><label><span class="sr-only">{{ field.label }}</span>{{ field }}</label>{{ field.errors }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>{% endif %}

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import secrets
 import time
+from uuid import uuid4
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -19,6 +20,8 @@ from django.views.generic import TemplateView
 
 from domain.common import BusinessError
 from domain.recruitment import CANDIDATE_STATES, VACANCY_STATES
+from domain.vacancy import IT_FIELDS as IT_LABELS
+from domain.vacancy import WORK_MODES, it_items
 from interface.context import actor_context, capabilities
 from interface.directory_forms import KINDS, DirectoryForm
 from interface.forms import (
@@ -32,13 +35,16 @@ from interface.forms import (
 )
 
 VACANCY_TABS = {
-    "profile": "Профиль",
     "candidates": "Кандидаты",
+    "profile": "Профиль вакансии",
+    "settings": "Настройка",
+    "history": "История",
+}
+SETTINGS_TABS = {
     "questions": "Вопросы к собеседованию",
     "test": "Тестовое задание",
-    "route": "Маршрут",
-    "it": "Заявка в IT",
-    "history": "История",
+    "route": "Кто согласует",
+    "it": "Шаблон заявки в IT",
 }
 CANDIDATE_TABS = {
     "questionnaire": "Анкета",
@@ -49,15 +55,6 @@ CANDIDATE_TABS = {
     "test": "Тестовое",
     "offer": "Оффер",
 }
-IT_FIELDS = [
-    ("software", "ПО"),
-    ("hardware", "Оборудование"),
-    ("access", "Доступы"),
-    ("network", "Сетевые ресурсы"),
-    ("email", "Корпоративная почта"),
-    ("domain", "Доменная учётная запись"),
-    ("sim", "SIM"),
-]
 
 
 def return_url(request, default="/") -> str:
@@ -117,7 +114,7 @@ class ProjectPage(LoginRequiredMixin, TemplateView):
             can=capabilities(actor),
             vacancy_states=VACANCY_STATES,
             candidate_states=CANDIDATE_STATES,
-            it_fields=IT_FIELDS,
+            it_fields=IT_LABELS.items(),
             export_formats=["docx", "xlsx", "pdf"],
             budget_fields=[
                 ("rate", "Часовая ставка"),
@@ -149,20 +146,84 @@ class ProjectPage(LoginRequiredMixin, TemplateView):
             )
         elif self.page == "vacancy":
             vacancy = reader.read(actor, "vacancies", self.kwargs["pk"], {})
-            tab = filters.get("tab", "profile")
-            tab = tab if tab in VACANCY_TABS else "profile"
+            default = "profile" if vacancy["status"] == "new" else "candidates"
+            requested = filters.get("tab", default)
+            main_tab = "settings" if requested in SETTINGS_TABS else requested
+            if main_tab not in VACANCY_TABS:
+                main_tab = default
+            tab = filters.get("section", requested) if main_tab == "settings" else main_tab
+            if main_tab == "settings" and tab not in SETTINGS_TABS:
+                tab = "route"
+            draft = None
+            if filters.get("draft"):
+                draft = self.recruitment_factory().resume_draft(
+                    actor, vacancy["id"], filters["draft"]
+                )
+            context.update(
+                main_tab=main_tab,
+                settings_tabs={k: SETTINGS_TABS[k] for k in ("route", "questions", "test", "it")},
+                work_modes=WORK_MODES,
+                submission_id=str(uuid4()),
+                draft=draft,
+                editable=vacancy["status"] != "closed",
+                editor=filters.get("edit"),
+                test_files=[d for d in vacancy["documents"] if d["kind"] == "test_task"],
+                recordings=[d for d in vacancy["documents"] if d["kind"] == "recording"],
+                it_groups=[
+                    (k, name, it_items(vacancy["it_template"].get(k)))
+                    for k, name in IT_LABELS.items()
+                ],
+            )
             context.update(
                 title=vacancy["title"],
                 vacancy=vacancy,
                 tabs=VACANCY_TABS,
                 tab=tab,
-                candidate_form=CandidateForm(),
+                candidate_form=CandidateForm(
+                    initial=draft["fields"] if draft else {},
+                    salary_allowed=actor.allows("view_salary"),
+                ),
                 profile_form=ProfileForm(
                     profile=vacancy["profile"], salary_allowed=actor.allows("view_salary")
                 ),
                 question_form=QuestionForm(),
             )
+            context["profile_form"].fields.pop("work_mode", None)
+            context["route_sections"] = (
+                ("interview", "Собеседуют"),
+                ("preapproval", "Предсогласование"),
+                ("approval", "Согласуют по порядку"),
+            )
+            gd = [
+                s
+                for s in vacancy["route"]
+                if s.get("role") == "director" and s.get("kind") == "interview"
+            ]
+            context["director_interview"] = (
+                ("Обязательно" if any(s.get("required", True) for s in gd) else "По желанию")
+                if gd
+                else "Не предусмотрено"
+            )
+            if actor.allows("view_salary"):
+                from domain.recruitment import money
+
+                column = (
+                    "remote_after" if vacancy["employment_type"] == "remote" else "onsite_after"
+                )
+                amounts = [
+                    money(r[column])
+                    for r in vacancy["profile"].get("salary_matrix", [])
+                    if r.get(column) not in ("", None)
+                ]
+                if amounts:
+                    low, high = min(amounts), max(amounts)
+                    context["salary_summary"] = (
+                        f"{low:f}" if low == high else f"{low:f} – {high:f}"
+                    ) + " ₽"
             if actor.allows("edit_profile"):
+                if actor.allows("manage_directory"):
+                    context["employees"] = self.directory_factory().list(actor, "employees")
+                    context["positions"] = self.directory_factory().list(actor, "positions")
                 context["users"] = self.directory_factory().assignees(actor)
             if actor.allows("recruit"):
                 context["reserve_matches"] = self.report_factory().reserve_matches(
@@ -194,7 +255,13 @@ class ProjectPage(LoginRequiredMixin, TemplateView):
                     else []
                 )
                 context["offer_form"] = OfferForm(
-                    initial=offer.get("data", {}), templates=templates
+                    initial={
+                        "work_mode": "remote"
+                        if candidate["vacancy"]["employment_type"] == "remote"
+                        else "onsite",
+                        **offer.get("data", {}),
+                    },
+                    templates=templates,
                 )
         elif self.page in ("tasks", "hires", "reserve", "integrations", "analytics"):
             context["data"] = reader.read(actor, self.page, None, filters)
@@ -218,17 +285,37 @@ class ProjectPage(LoginRequiredMixin, TemplateView):
                     }.values()
                 )
         elif self.page == "directories":
-            kind = filters.get("kind", "units")
+            kind = filters.get("kind", "routes")
             if kind not in KINDS:
                 raise BusinessError("directory_kind", "Неизвестный справочник.", 404)
             entries = reader.read(actor, "directories", kind, {})
+            if kind == "routes" and filters.get("q"):
+                entries = [r for r in entries if filters["q"].casefold() in r["name"].casefold()]
             entry = next((row for row in entries if row["id"] == filters.get("edit")), None)
             choices = {
                 key: self.directory_factory().list(actor, key)
                 for key in ("units", "positions", "employees")
             }
             context["users"] = self.directory_factory().assignees(actor)
+            units = {r["id"]: r for r in choices["units"]}
+            employees = {r["id"]: r for r in choices["employees"]}
+            for row in entries:
+                row["unit_name"] = units.get(row.get("unit_id"), {}).get("path", "")
+                row["manager_name"] = employees.get(row.get("manager_id"), {}).get("full_name", "")
             context.update(
+                primary_kinds={
+                    k: KINDS[k] for k in ("routes", "stop_factors", "employees", "reasons")
+                },
+                advanced_kinds={
+                    k: v
+                    for k, v in KINDS.items()
+                    if k not in ("routes", "stop_factors", "employees", "reasons")
+                },
+                employees=choices["employees"],
+                positions=choices["positions"],
+                it_templates=self.directory_factory().list(actor, "it_templates")
+                if kind == "positions"
+                else [],
                 title="Справочники",
                 kinds=KINDS,
                 kind=kind,
@@ -268,6 +355,27 @@ class ActionView(LoginRequiredMixin, View):
                 else "Изменения сохранены.",
             )
         except BusinessError as error:
+            if area == "vacancy" and action == "create" and error.status < 403:
+                choices = router.directory_factory().choices(actor)
+                form = VacancyForm(request.POST, choices=choices)
+                form.is_valid()
+                field = {"position_unit": "position_id", "title_required": "title"}.get(
+                    error.code, error.code
+                )
+                if error.code != "form_validation":
+                    form.add_error(field if field in form.fields else None, error.message)
+                return render(
+                    request,
+                    "pages/new_vacancy.html",
+                    {
+                        "title": "Новая заявка",
+                        "page": "new_vacancy",
+                        "choices": choices,
+                        "form": form,
+                        "can": capabilities(actor),
+                    },
+                    status=400,
+                )
             messages.error(request, error.message)
         except (ValueError, KeyError, TypeError, ValidationError):
             messages.error(request, "Проверьте обязательные поля и формат значений.")
@@ -282,6 +390,7 @@ class UploadView(LoginRequiredMixin, View):
     """HTML-загрузка оригинала с обычной CSRF-защищённой формой."""
 
     service_factory = None
+    fixed_kind = None
 
     def post(self, request, vacancy_id):
         """Передаёт поток в application и не читает его целиком в transport."""
@@ -289,15 +398,20 @@ class UploadView(LoginRequiredMixin, View):
             upload = request.FILES.get("file")
             if not upload:
                 raise BusinessError("file_required", "Выберите файл до 200 МБ.")
-            self.service_factory().upload(
+            kind = self.fixed_kind or request.POST.get("kind", "other")
+            document = self.service_factory().upload(
                 actor_context(request),
                 str(vacancy_id),
                 request.POST.get("candidate_id") or None,
-                request.POST.get("kind", "other"),
+                kind,
                 upload,
                 upload.name,
                 request.POST.get("processing_basis", ""),
             )
+            if kind == "resume" and not request.POST.get("candidate_id"):
+                return redirect(
+                    f"/vacancies/{vacancy_id}/?tab=candidates&edit=candidate&draft={document['id']}"
+                )
             messages.success(
                 request, "Оригинал сохранён. Для AI-материалов создано фоновое задание."
             )
@@ -334,19 +448,47 @@ class ImportView(LoginRequiredMixin, View):
             return redirect("/directories/")
 
 
+class OrganizationSyncView(LoginRequiredMixin, View):
+    """Показывает предварительный отчёт и подтверждает только просмотренный снимок."""
+
+    service_factory = None
+
+    def post(self, request):
+        """Получает новый снимок только по явной команде оператора."""
+        try:
+            confirm = request.POST.get("apply") == "yes"
+            if confirm and not request.POST.get("digest"):
+                raise BusinessError("onec_review", "Сначала проверьте предварительный отчёт.")
+            report = self.service_factory().run(
+                actor_context(request),
+                digest=request.POST.get("digest", "") if confirm else "",
+                matches={k[6:]: v for k, v in request.POST.items() if k.startswith("match:") and v},
+            )
+            return render(
+                request,
+                "pages/organization_sync.html",
+                {"title": "Справочники 1С", "report": report},
+            )
+        except BusinessError as error:
+            messages.error(request, error.message)
+            return redirect("/integrations/#onec")
+
+
 class TemplateDownloadView(LoginRequiredMixin, View):
     """Скачивание синтетического шаблона импорта без корпоративных данных."""
 
     provider = None
+    permission = "manage_directory"
+    filename = "directory-template.xlsx"
 
     def get(self, request):
         """Проверяет право управления справочниками до формирования XLSX."""
-        actor_context(request).require("manage_directory")
+        actor_context(request).require(self.permission)
         response = HttpResponse(
             self.provider(),
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
-        response["Content-Disposition"] = 'attachment; filename="directory-template.xlsx"'
+        response["Content-Disposition"] = f'attachment; filename="{self.filename}"'
         return response
 
 

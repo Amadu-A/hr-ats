@@ -1,0 +1,11 @@
+{% load ats %}
+<!-- templates/components/recordings.html -->
+<section class="card"><h2>Прозвучало на собеседованиях, но нет в списке</h2>
+{% if editable %}<form class="form" action="/uploads/{{ vacancy.id }}/recording/" method="post" enctype="multipart/form-data">{% csrf_token %}
+<input type="hidden" name="kind" value="recording"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+<label class="dropzone">Аудио или видео до 200 МБ<input type="file" name="file" accept=".mp3,.wav,.m4a,.mp4,.webm,.ogg" data-recording required><small role="alert" data-file-error></small></label>
+<label>Основание обработки записи<input class="form__input" name="processing_basis" required maxlength="500"></label><button class="button button--outline">Загрузить запись собеседования</button></form>{% endif %}
+{% for doc in recordings %}<article><a href="/documents/{{ doc.id }}/">{{ doc.original_name }}</a>
+{% include "components/document_job.html" with job=doc.job %}
+{% if doc.job.status == 'succeeded' %}<p>Расшифровка готова. Новых вопросов: {{ doc.job.result.questions_proposed }}.</p><details><summary>Расшифровка</summary>{{ doc.transcript|linebreaksbr }}</details>{% endif %}</article>{% endfor %}
+</section>

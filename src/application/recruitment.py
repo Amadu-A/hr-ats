@@ -8,7 +8,14 @@ from datetime import UTC, datetime, timedelta
 from application.recruitment_ports import RecruitmentRepository
 from core.timing import timed
 from domain.common import Actor, BusinessError
-from domain.recruitment import QUESTIONNAIRE_FIELDS, approval_blockers, completeness, validate_route
+from domain.recruitment import (
+    QUESTIONNAIRE_FIELDS,
+    approval_blockers,
+    completeness,
+    money,
+    validate_route,
+)
+from domain.vacancy import PAY_FIELDS, SOURCES, WORK_MODES, vacancy_changes, work_mode
 
 
 def redact_vacancy(actor: Actor, vacancy: dict) -> dict:
@@ -75,7 +82,29 @@ class RecruitmentService:
             result["questions"] = [
                 question for question in result["questions"] if question["confirmed"]
             ]
-        result["history"] = self.repository.history(pk)
+        result["history"] = self.repository.history(pk, actor)
+        if not actor.allows("view_salary"):
+            for event in result["history"]:
+                event["changes"] = {
+                    k: v
+                    for k, v in event["changes"].items()
+                    if k.removeprefix("profile.") not in PAY_FIELDS
+                }
+        result["active_candidates"] = sum(
+            c["status"] not in ("rejected", "reserve", "start") for c in result["candidates"]
+        )
+        end = (
+            datetime.fromisoformat(vacancy["closed_at"])
+            if vacancy["closed_at"]
+            else datetime.now(UTC)
+        )
+        result["open_days"] = max(
+            1, (end.date() - datetime.fromisoformat(vacancy["created_at"]).date()).days + 1
+        )
+        result["work_mode_label"] = WORK_MODES.get(
+            vacancy["employment_type"], vacancy["employment_type"]
+        )
+        result["route"] = self.directory.resolve_route(result["route"])
         result["documents"] = (
             [
                 {key: value for key, value in item.items() if key not in ("path", "extracted")}
@@ -84,6 +113,15 @@ class RecruitmentService:
             if actor.allows("recruit")
             else []
         )
+        jobs = self.jobs.document_jobs(
+            [d["id"] for d in result["documents"] if d["kind"] == "recording"]
+        )
+        for document in result["documents"]:
+            if document["kind"] == "recording":
+                document["job"] = jobs.get(document["id"], {})
+                document["transcript"] = self.jobs.document(document["id"])["extracted"].get(
+                    "transcript", ""
+                )
         return result
 
     @timed("vacancy_create")
@@ -107,8 +145,18 @@ class RecruitmentService:
         if not 1 <= count <= 1000:
             raise BusinessError("headcount", "Количество сотрудников должно быть от 1 до 1000.")
         customer_employee_id = values.get("customer_employee_id") or None
-        if customer_employee_id:
-            self.directory.repository.get("employees", customer_employee_id)
+        customer_employee_id = customer_employee_id or self.directory.repository.employee_for_user(
+            actor.id
+        )
+        if (
+            not customer_employee_id
+            or not self.directory.repository.get("employees", customer_employee_id)["active"]
+        ):
+            raise BusinessError(
+                "customer_employee_id", "Выберите действующего заказчика из справочника."
+            )
+        if not unit["active"] or (position and not position["active"]):
+            raise BusinessError("position_unit", "Выберите действующие отдел и должность.")
         profile_upload, imported_profile, saved_profile = values.get("_profile_file"), None, None
         if profile_upload:
             if not hasattr(profile_upload, "read") or not str(profile_upload.name).lower().endswith(
@@ -129,7 +177,7 @@ class RecruitmentService:
             ]
             if len(profiles) != 1:
                 raise BusinessError(
-                    "profile_rows", "В файле нужна одна строка positions с объектом profile."
+                    "profile_rows", "Заполните один профиль по скачанному шаблону Excel."
                 )
             imported_profile = profiles[0]
             if not actor.allows("view_salary"):
@@ -187,7 +235,17 @@ class RecruitmentService:
                 if position
                 else {},
                 "route": position["route"] if position else [],
+                "route_version": position["route_version"] if position else 1,
             }
+            data["profile"] = {
+                **(position["profile"] if position else {}),
+                **data["profile"],
+                "work_mode": work_mode(data["employment_type"]),
+            }
+            if position and (template_id := position["profile"].get("it_template_id")):
+                entry = self.directory.repository.get("it_templates", template_id)
+                if entry["active"]:
+                    data["it_template"] = entry["data"]
             result = self.repository.save_vacancy(data)
             if saved_profile:
                 self.repository.save_related(
@@ -226,7 +284,17 @@ class RecruitmentService:
             if vacancy["hr_id"] or vacancy["status"] != "new":
                 raise BusinessError("already_claimed", "Вакансия уже взята в работу.", 409)
             result = self.repository.save_vacancy({"hr_id": actor.id, "status": "recruiting"}, pk)
-            self.audit.record(actor.id, "vacancy_claimed", pk, pk, "Заявка взята в подбор.")
+            self.audit.record(
+                actor.id,
+                "vacancy_claimed",
+                pk,
+                pk,
+                "Заявка взята в подбор.",
+                {
+                    "hr_id": {"old": vacancy["hr_name"], "new": result["hr_name"]},
+                    "status": {"old": "Новая заявка", "new": "Подбор"},
+                },
+            )
         return redact_vacancy(actor, result)
 
     @timed("vacancy_update")
@@ -240,6 +308,26 @@ class RecruitmentService:
                 for key in ("profile", "test_task", "it_template", "hh_vacancy_id")
                 if key in values
             }
+            if vacancy["status"] == "closed":
+                raise BusinessError("vacancy_closed", "Вакансия закрыта.", 409)
+            if "customer_employee_id" in values:
+                actor.require("recruit")
+                employee = self.directory.repository.get(
+                    "employees", values["customer_employee_id"]
+                )
+                if not employee["active"]:
+                    raise BusinessError("customer_employee_id", "Выберите действующего заказчика.")
+                data["customer_employee_id"] = employee["id"]
+            mode = values.get("employment_type")
+            if not mode and "work_mode" in data.get("profile", {}):
+                requested = data["profile"]["work_mode"]
+                if requested != vacancy["profile"].get("work_mode"):
+                    mode = next((k for k, v in WORK_MODES.items() if requested in (k, v)), None)
+                    if not mode:
+                        raise BusinessError("employment_type", "Выберите формат работы из списка.")
+            if mode:
+                data["employment_type"] = mode
+                data.setdefault("profile", {})["work_mode"] = work_mode(mode)
             if "profile" in data:
                 data["profile"] = {**vacancy["profile"], **data["profile"]}
             if "profile" in data and not actor.allows("view_salary"):
@@ -248,9 +336,10 @@ class RecruitmentService:
                     if key in vacancy["profile"]:
                         data["profile"][key] = vacancy["profile"][key]
             if "route" in values:
-                validate_route(values["route"])
-                self.directory.validate_assignees(values["route"])
-                data.update(route=values["route"], route_version=vacancy["route_version"] + 1)
+                validate_route(values["route"], template=True)
+                self.directory.validate_assignees(values["route"], template=True)
+                if values["route"] != vacancy["route"]:
+                    data.update(route=values["route"], route_version=vacancy["route_version"] + 1)
             if "test_task" in data:
                 if not 1 <= int(data["test_task"].get("days", 7)) <= 365:
                     raise BusinessError(
@@ -262,12 +351,28 @@ class RecruitmentService:
                     )
                 for document_id in data["test_task"].get("document_ids", []):
                     document = self.jobs.document(document_id)
-                    if document["vacancy_id"] != pk or document["kind"] != "test_task":
+                    if (
+                        document["vacancy_id"] != pk
+                        or document["kind"] != "test_task"
+                        or document["candidate_id"]
+                        or not document["template_attached"]
+                    ):
                         raise BusinessError(
                             "test_file", "Файл тестового задания не принадлежит вакансии."
                         )
+            changes = vacancy_changes(vacancy, data)
+            if all(vacancy.get(k) == v for k, v in data.items()):
+                return redact_vacancy(actor, vacancy)
             result = self.repository.save_vacancy(data, pk)
-            self.audit.record(actor.id, "vacancy_updated", pk, pk, "Обновлены параметры вакансии.")
+            if "customer_employee_id" in changes:
+                changes["customer_employee_id"] = {
+                    "old": vacancy["customer_name"],
+                    "new": result["customer_name"],
+                }
+            if changes:
+                self.audit.record(
+                    actor.id, "vacancy_updated", pk, pk, "Обновлены параметры вакансии.", changes
+                )
         return redact_vacancy(actor, result)
 
     def candidate(self, actor: Actor, pk: str) -> dict:
@@ -276,6 +381,7 @@ class RecruitmentService:
             raise BusinessError("forbidden", "Нет доступа к анкетам кандидатов.", 403)
         candidate = self.repository.candidate(actor, pk)
         vacancy = self.repository.vacancy(actor, candidate["vacancy_id"])
+        vacancy["route"] = self.directory.resolve_route(vacancy["route"])
         interviews = self.repository.related("interview", pk)
         opinions = self.repository.related("opinion", pk)
         result = redact_candidate(actor, candidate)
@@ -326,22 +432,48 @@ class RecruitmentService:
             vacancy = self.repository.vacancy(actor, vacancy_id, lock=True)
             if vacancy["status"] == "closed":
                 raise BusinessError("vacancy_closed", "Вакансия закрыта.", 409)
+            draft = None
+            if values.get("draft_id"):
+                draft = self._owned_resume(actor, vacancy_id, values["draft_id"], lock=True)
+                if draft["candidate_id"]:
+                    return redact_candidate(
+                        actor, self.repository.candidate(actor, draft["candidate_id"])
+                    )
+            if values.get("submission_id"):
+                prior = self.repository.candidate_by_submission(vacancy_id, values["submission_id"])
+                if prior:
+                    return redact_candidate(actor, prior)
+            source = values.get("source") or ""
+            if source and source not in SOURCES:
+                raise BusinessError("source", "Выберите источник отклика.")
             name = str(values.get("full_name", "")).strip()
             if not name:
                 raise BusinessError("name_required", "Укажите ФИО кандидата.")
             questionnaire = {key: values[key] for key in QUESTIONNAIRE_FIELDS if key in values}
             if "desired_income" in questionnaire:
                 actor.require("view_salary")
+                if questionnaire["desired_income"] not in (None, ""):
+                    questionnaire["desired_income"] = str(money(questionnaire["desired_income"]))
             questionnaire["full_name"] = name
             result = self.repository.save_candidate(
                 {
                     "vacancy_id": vacancy_id,
                     "full_name": name[:250],
+                    "source": source,
+                    "submission_id": values.get("submission_id") or None,
+                    "confirmed_fields": [
+                        k for k, v in questionnaire.items() if v not in (None, "")
+                    ],
+                    "ai_suggestions": self._suggestions(draft) if draft else {},
                     "email": values.get("email", ""),
                     "phone": values.get("phone", ""),
                     "questionnaire": questionnaire,
                 }
             )
+            if draft:
+                self.repository.save_related(
+                    "document", {"candidate_id": result["id"]}, draft["id"]
+                )
             self.audit.record(
                 actor.id, "candidate_created", result["id"], vacancy_id, "Добавлен кандидат."
             )
@@ -577,7 +709,14 @@ class RecruitmentService:
             result = self.repository.save_vacancy(
                 {"status": "closed", "closed_at": datetime.now(UTC)}, pk
             )
-            self.audit.record(actor.id, "vacancy_closed", pk, pk, comment[:500])
+            self.audit.record(
+                actor.id,
+                "vacancy_closed",
+                pk,
+                pk,
+                comment[:500],
+                {"status": {"old": vacancy["status"], "new": "closed"}},
+            )
         return redact_vacancy(actor, result)
 
     @timed("opinion_save")
@@ -593,8 +732,8 @@ class RecruitmentService:
             candidate = self.repository.candidate(actor, candidate_id, lock=True)
             vacancy = self.repository.vacancy(actor, candidate["vacancy_id"])
             assigned = {
-                str(item["assignee_id"])
-                for item in vacancy["route"]
+                str(item.get("assignee_id"))
+                for item in self.directory.resolve_route(vacancy["route"])
                 if item.get("kind") == "interview"
             } | {
                 item["interviewer_id"]
@@ -634,7 +773,8 @@ class RecruitmentService:
     def save_question(self, actor: Actor, vacancy_id: str, values: dict, pk=None) -> dict:
         """Редактирует и подтверждает вопрос без удаления его истории."""
         actor.require("edit_profile")
-        self.repository.vacancy(actor, vacancy_id)
+        if self.repository.vacancy(actor, vacancy_id)["status"] == "closed":
+            raise BusinessError("vacancy_closed", "Вакансия закрыта.", 409)
         if pk and not any(row["id"] == pk for row in self.repository.questions(vacancy_id)):
             raise BusinessError("not_found", "Вопрос не найден.", 404)
         data = {
@@ -654,6 +794,82 @@ class RecruitmentService:
                 actor.id, "question_saved", result["id"], vacancy_id, "Изменён вопрос вакансии."
             )
         return result
+
+    def _owned_resume(self, actor, vacancy_id, pk, lock=False):
+        """Оригинал черновика доступен только загрузившему его HR."""
+        actor.require("recruit")
+        self.repository.vacancy(actor, vacancy_id)
+        doc = self.repository.private_document(pk, lock=lock)
+        if (
+            doc["kind"] != "resume"
+            or not doc["active"]
+            or doc["uploaded_by_id"] != actor.id
+            or doc["vacancy_id"] != vacancy_id
+        ):
+            raise BusinessError("draft_missing", "Черновик не найден.", 404)
+        return doc
+
+    def _suggestions(self, doc):
+        """Сохраняет источник и цитату извлечённого значения для последующей проверки HR."""
+        return {
+            item["field"]: {**item, "document_id": doc["id"], "ai": True}
+            for item in doc["extracted"].get("fields", [])
+            if item["field"] in QUESTIONNAIRE_FIELDS
+        }
+
+    def resume_draft(self, actor, vacancy_id, pk):
+        """Возвращает безопасные исходные значения, признак ИИ и фактический статус."""
+        doc = self._owned_resume(actor, vacancy_id, pk)
+        fields = {
+            k: v["value"]
+            for k, v in self._suggestions(doc).items()
+            if k != "desired_income" or actor.allows("view_salary")
+        }
+        return {
+            "id": pk,
+            "name": doc["original_name"],
+            "fields": fields,
+            "job": self.jobs.document_jobs([pk]).get(pk),
+        }
+
+    def discard_document(self, actor, vacancy_id, pk, kind):
+        """Отменяет свой черновик либо снимает вложение будущих тестовых, сохраняя выданные снимки."""
+        actor.require("recruit")
+        with self.uow.transaction():
+            vacancy = self.repository.vacancy(actor, vacancy_id, lock=True)
+            if kind == "resume":
+                doc = self._owned_resume(actor, vacancy_id, pk, lock=True)
+                if doc["candidate_id"]:
+                    raise BusinessError("draft_saved", "Карточка уже создана.", 409)
+                self.repository.save_related(
+                    "document",
+                    {"active": False, "extracted": {}, "original_name": "Отменённый черновик"},
+                    pk,
+                )
+                self.jobs.enqueue("delete_file", {"path": doc["path"]}, "discard:" + pk, actor.id)
+            else:
+                doc = self.repository.private_document(pk, lock=True)
+                if (
+                    doc["vacancy_id"] != vacancy_id
+                    or doc["kind"] != "test_task"
+                    or doc["candidate_id"]
+                    or vacancy["status"] == "closed"
+                ):
+                    raise BusinessError("test_file", "Файл шаблона недоступен.")
+                self.repository.save_related("document", {"template_attached": False}, pk)
+                task = vacancy["test_task"]
+                if pk in task.get("document_ids", []):
+                    self.update_vacancy(
+                        actor,
+                        vacancy_id,
+                        {
+                            "test_task": {
+                                **task,
+                                "document_ids": [i for i in task["document_ids"] if i != pk],
+                            }
+                        },
+                    )
+        return {"removed": True}
 
     def _document_allowed(self, actor: Actor, kind: str) -> bool:
         """Применяет ограничения материалов СБ и финансовых документов."""
@@ -707,9 +923,32 @@ class RecruitmentService:
             allowed = {".pdf", ".docx"}
         elif kind == "screening":
             allowed = {".pdf"}
+        if kind == "recording" and not any(name.lower().endswith(ext) for ext in allowed):
+            raise BusinessError("file_type", "Для записи собеседования выберите аудио или видео.")
         saved = self.storage.save(stream, name, allowed)
         try:
             with self.uow.transaction():
+                vacancy = self.repository.vacancy(actor, vacancy_id, lock=True)
+                if not candidate_id and kind in ("test_task", "resume", "recording"):
+                    if vacancy["status"] == "closed":
+                        raise BusinessError("vacancy_closed", "Вакансия закрыта.", 409)
+                    prior = self.repository.duplicate_document(
+                        vacancy_id, kind, saved["digest"], actor.id
+                    )
+                    if prior:
+                        self.storage.delete(saved["path"])
+                        return {k: v for k, v in prior.items() if k not in ("path", "extracted")}
+                    if (
+                        kind == "test_task"
+                        and sum(
+                            d["kind"] == kind for d in self.repository.vacancy_documents(vacancy_id)
+                        )
+                        >= 3
+                    ):
+                        raise BusinessError(
+                            "test_files",
+                            "Можно прикрепить до трёх файлов. Сначала снимите одно вложение.",
+                        )
                 result = self.repository.save_related(
                     "document",
                     {
@@ -746,6 +985,8 @@ class RecruitmentService:
         self.repository.vacancy(actor, document["vacancy_id"])
         if document["candidate_id"]:
             self.repository.candidate(actor, document["candidate_id"])
+        if not document["candidate_id"] and document["kind"] == "resume":
+            self._owned_resume(actor, document["vacancy_id"], document_id)
         if not document["active"] or not self._document_allowed(actor, document["kind"]):
             raise BusinessError("forbidden", "Файл недоступен.", 403)
         self.audit.record(
