@@ -498,15 +498,16 @@ class OAuthView(LoginRequiredMixin, View):
     service_factory = None
 
     def post(self, request, slug):
-        """Сохраняет случайный state в серверной сессии, не помещая credentials в URL."""
+        """Сохраняет state в сессии и возвращает браузеру адрес для отдельного перехода."""
         try:
             state = secrets.token_urlsafe(32)
             target = self.service_factory().authorization_url(actor_context(request), slug, state)
             request.session["oauth:" + slug] = {"state": state, "expires": time.time() + 600}
-            return redirect(target)
+            return JsonResponse({"data": {"authorization_url": target}})
         except BusinessError as error:
-            messages.error(request, error.message)
-            return redirect("/integrations/")
+            return JsonResponse(
+                {"error": {"code": error.code, "message": error.message}}, status=error.status
+            )
 
     def get(self, request, slug):
         """Проверяет одноразовый state и передаёт code только серверному адаптеру обмена токенов."""

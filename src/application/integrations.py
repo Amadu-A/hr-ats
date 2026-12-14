@@ -17,6 +17,11 @@ from application.integration_schema import (
 from core.timing import timed
 from domain.common import Actor, BusinessError
 
+OAUTH_ENDPOINTS = {
+    "hh": "https://hh.ru/oauth/authorize",
+    "google_calendar": "https://accounts.google.com/o/oauth2/v2/auth",
+}
+
 
 class IntegrationService:
     """Проверяет типы и адреса; ciphertext покидает этот сервис только для доверенных адаптеров."""
@@ -91,7 +96,8 @@ class IntegrationService:
             "missing": missing,
             "last_checked_at": row["last_checked_at"],
             "error_code": row["error_code"],
-            "oauth": slug in ("hh", "google_calendar"),
+            "oauth": slug in OAUTH_ENDPOINTS,
+            "oauth_endpoint": OAUTH_ENDPOINTS.get(slug, ""),
             "authorized": bool(secrets.get("access_token")),
             "operator": self.network_policy.description(slug),
             "jobs": self.jobs.for_integration(actor, slug),
@@ -167,15 +173,14 @@ class IntegrationService:
         )
 
     def authorization_url(self, actor: Actor, slug: str, state: str) -> str:
-        """Формирует OAuth redirect; случайный одноразовый state хранит транспортная сессия."""
+        """Формирует адрес авторизации выбранного провайдера с одноразовым state."""
         actor.require("configure")
-        if slug not in ("hh", "google_calendar"):
+        if slug not in OAUTH_ENDPOINTS:
             raise BusinessError("oauth_slug", "OAuth недоступен для этой интеграции.")
         public = self.public(actor, slug)
         if public["missing"]:
-            raise BusinessError(
-                "oauth_config", "Сначала заполните: " + ", ".join(public["missing"])
-            )
+            labels = ", ".join(FIELD_LABELS[key] for key in public["missing"])
+            raise BusinessError("oauth_config", f"Сначала заполните и сохраните поля {labels}.")
         config, _ = self.runtime(slug)
         params = {
             "response_type": "code",
@@ -189,15 +194,7 @@ class IntegrationService:
                 access_type="offline",
                 prompt="consent",
             )
-        return (
-            (
-                "https://hh.ru/oauth/authorize"
-                if slug == "hh"
-                else "https://accounts.google.com/o/oauth2/v2/auth"
-            )
-            + "?"
-            + urlencode(params)
-        )
+        return OAUTH_ENDPOINTS[slug] + "?" + urlencode(params)
 
     @timed("oauth_callback")
     def authorize(self, actor: Actor, slug: str, code: str) -> None:

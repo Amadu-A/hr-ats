@@ -2,6 +2,7 @@
 """Playwright проверяет формы, фильтры, собственное решение и мобильное отображение без внешних API."""
 
 import os
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -124,3 +125,67 @@ def test_assigned_director_decision_and_settings(browser_page, team, candidate):
     expect(page.get_by_role("heading", name="Настройки интеграций")).to_be_visible()
     expect(page.locator("table.table--settings")).to_have_count(10)
     page.screenshot(path=".tmp/browser/integrations.png", full_page=True)
+
+
+@pytest.fixture
+def oauth_provider(prepared_browser_data, request):
+    """Заполняет реквизиты одного провайдера до запуска браузера на изолированной БД."""
+    slug, endpoint = request.param
+    callback = f"https://ats.example.invalid/oauth/{slug}/"
+    Integration.objects.filter(slug=slug).update(
+        config={"enabled": True, "client_id": "test-client", "redirect_uri": callback},
+        ciphertext=container.cipher().encrypt({"client_secret": "synthetic-oauth-secret"}),
+    )
+    return slug, endpoint, callback
+
+
+@pytest.mark.parametrize(
+    "oauth_provider",
+    [
+        ("hh", "https://hh.ru/oauth/authorize"),
+        ("google_calendar", "https://accounts.google.com/o/oauth2/v2/auth"),
+    ],
+    indirect=True,
+    ids=["hh", "google_calendar"],
+)
+def test_oauth_navigation_under_csp(oauth_provider, browser_page, team):
+    """Chromium выполняет реальный переход, перехватывается только ответ внешнего сайта."""
+    slug, endpoint, callback = oauth_provider
+    page, base = browser_page
+    login(page, base, team.admin.user.username)
+    response = page.goto(base + "/integrations/")
+    policy = response.headers["content-security-policy"].split(";")
+    assert "form-action 'self'" in [rule.strip() for rule in policy]
+    page.route(endpoint + "**", lambda route: route.fulfill(content_type="text/html", body="OAuth"))
+    path = f"/oauth/{slug}/"
+    form = page.locator(f'form[action="{path}"]')
+    with page.expect_response(base + path, timeout=5000) as start:
+        form.get_by_role("button", name="Авторизовать", exact=True).click()
+    assert start.value.request.method == "POST"
+    assert start.value.status == 200 and "application/json" in start.value.headers["content-type"]
+    page.wait_for_url(endpoint + "**", timeout=5000)
+    target = urlsplit(page.url)
+    assert target._replace(query="").geturl() == endpoint
+    params = parse_qs(target.query)
+    assert params["client_id"] == ["test-client"] and params["redirect_uri"] == [callback]
+    assert params["state"][0] and "client_secret" not in params
+
+
+def test_oauth_start_errors_stay_on_settings(browser_page, team):
+    """Пустые настройки и подмена адреса не уводят администратора со страницы интеграций."""
+    page, base = browser_page
+    login(page, base, team.admin.user.username)
+    page.goto(base + "/integrations/")
+    form = page.locator('form[action="/oauth/hh/"]')
+    button = form.get_by_role("button", name="Авторизовать", exact=True)
+    button.click()
+    expect(form.get_by_role("alert")).to_contain_text("Сначала заполните")
+    invalid_url = "https://hh.ru.example.invalid/oauth/authorize?state=test"
+    page.route(
+        base + "/oauth/hh/",
+        lambda route: route.fulfill(json={"data": {"authorization_url": invalid_url}}),
+    )
+    button.click()
+    expect(form.get_by_role("alert")).to_contain_text("Недопустимый адрес")
+    expect(button).to_be_enabled()
+    expect(page).to_have_url(base + "/integrations/")

@@ -2,6 +2,7 @@
 """Серверные границы доступа, конфиденциальность настроек и защита приватных документов."""
 
 from io import BytesIO
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.test import Client
@@ -10,6 +11,7 @@ from core import container
 from domain.common import BusinessError
 from infrastructure.crypto import FernetCipher
 from infrastructure.email import SMTPAdapter
+from infrastructure.oauth import OAuthClient
 from persistence_app.models import Integration, Job
 from repositories.integrations import DjangoIntegrationRepository
 
@@ -157,6 +159,45 @@ def test_oauth_state_and_csrf_are_required(team):
     client = Client(enforce_csrf_checks=True)
     client.force_login(team.admin.user)
     assert client.post("/actions/integration/smtp/check/", {}).status_code == 403
+    assert client.post("/oauth/hh/").status_code == 403
     response = client.get("/oauth/hh/?code=synthetic-code&state=wrong")
     assert response.status_code == 302
     assert not Job.objects.exists()
+
+
+def test_oauth_start_and_single_use_callback(team, client, monkeypatch):
+    """Запуск требует прав, а код обменивается один раз в исходной сессии до истечения TTL."""
+    path = "/oauth/hh/"
+    Integration.objects.create(
+        slug="hh",
+        config={"client_id": "test-client", "redirect_uri": "https://ats.example.invalid" + path},
+        ciphertext=container.cipher().encrypt({"client_secret": "synthetic-oauth-secret"}),
+    )
+    client.force_login(team.hr.user)
+    assert client.post(path).status_code == 403
+    assert "oauth:hh" not in client.session
+    client.force_login(team.admin.user)
+    response = client.post(path)
+    assert "Location" not in response and "no-store" in response["Cache-Control"]
+    url = response.json()["data"]["authorization_url"]
+    state = parse_qs(urlsplit(url).query)["state"][0]
+    assert state == client.session["oauth:hh"]["state"]
+    calls = []
+
+    def exchange(self, slug, config, secrets, code):
+        """Регистрирует только дошедшие до обмена синтетические коды."""
+        calls.append(code)
+        return {"access_token": "synthetic-access-token"}
+
+    monkeypatch.setattr(OAuthClient, "exchange", exchange)
+    other = Client()
+    other.force_login(team.admin.user)
+    other.get(path, {"state": state, "code": "other-session"})
+    client.get(path, {"state": state, "code": "first"})
+    client.get(path, {"state": state, "code": "replay"})
+    client.post(path)
+    session = client.session
+    session["oauth:hh"]["expires"] = 0
+    session.save()
+    client.get(path, {"state": session["oauth:hh"]["state"], "code": "expired"})
+    assert calls == ["first"]
